@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -228,4 +231,116 @@ func TestAgentReloadSubscriptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+type handshakeRecorder struct {
+	*httptest.ResponseRecorder
+	beforeReply func()
+}
+
+func (r handshakeRecorder) WriteHeader(status int) {
+	r.beforeReply()
+	r.ResponseRecorder.WriteHeader(status)
+}
+
+func TestDuplicateDevice(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	dial := func(key string) (*websocket.Conn, *http.Response, error) {
+		return websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home",
+			&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + key}}})
+	}
+	expectRejection := func(key string, status int) {
+		t.Helper()
+		conn, res, err := dial(key)
+		if conn != nil {
+			conn.CloseNow()
+		}
+		if err == nil || res == nil || res.StatusCode != status {
+			t.Fatalf("expected HTTP %d, got %v", status, err)
+		}
+	}
+	// Probe while Accept is still writing a failed handshake. Once it returns,
+	// the name must be free for the concurrent valid attempts below.
+	req := httptest.NewRequest("GET", "/ws/home", nil)
+	req.Header.Set("Authorization", "Bearer "+f.device)
+	rec := handshakeRecorder{httptest.NewRecorder(), func() {
+		expectRejection(f.device, http.StatusConflict)
+		expectRejection(secret(), http.StatusUnauthorized)
+	}}
+	f.r.handler().ServeHTTP(rec, req)
+	if rec.Code < 400 || rec.Code == http.StatusConflict {
+		t.Fatal("expected malformed handshake rejection", rec.Code)
+	}
+
+	const attempts = 8
+	results := make(chan int, attempts)
+	start := make(chan struct{})
+	for range attempts {
+		go func() {
+			<-start
+			conn, res, err := dial(f.device)
+			if err == nil {
+				defer conn.CloseNow()
+				results <- http.StatusSwitchingProtocols
+				<-ctx.Done()
+			} else if res != nil {
+				results <- res.StatusCode
+			} else {
+				results <- 0
+			}
+		}()
+	}
+	close(start)
+	status := map[int]int{}
+	for range attempts {
+		status[<-results]++
+	}
+	if status[101] != 1 || status[409] != attempts-1 {
+		t.Fatal(status)
+	}
+	expectRejection(f.device, http.StatusConflict)
+	expectRejection(secret(), http.StatusUnauthorized)
+}
+
+func TestDuplicateAgentRetry(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home",
+		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
+	must(t, err)
+	defer conn.CloseNow()
+
+	// Count completed rejections on the second Agent's route to the same Relay.
+	handler := f.r.handler()
+	var rejected atomic.Int32
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+		rejected.Add(1)
+	}))
+	defer relay.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		new(agentTunnel).run(ctx, Config{Name: "home", Token: f.device, Relay: relay.URL})
+	}()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { return rejected.Load() > 0 })
+	// The original tunnel can still publish after the rejected attempt.
+	must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog-ready"}))
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return d != nil && d.catalogReady && f.r.joins.Load() == 1
+	})
+	conn.CloseNow()
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return d != nil && d.catalogReady && f.r.joins.Load() == 2
+	})
 }

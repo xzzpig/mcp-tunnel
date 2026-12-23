@@ -10,6 +10,12 @@ The console stores the admin key in the current tab’s `sessionStorage` after a
 
 ![Console sign-in · 管理台登录](images/login.png)
 
+## Device name conflicts · 设备名称冲突
+
+A Relay accepts one connection per device name. A valid key with a name already connecting or online gets HTTP 409 before the WebSocket upgrade. An invalid key gets HTTP 401. The original connection stays active. The rejected Agent logs the conflict and retries with the usual exponential backoff from 1 to 30 seconds. Stop the duplicate process or give it its own name and key. After a network outage the Relay must detect the disconnect before a retry can succeed.
+
+每个 Relay 上同一设备名只允许一条连接。设备正在握手或已在线时，使用正确密钥的同名请求在 WebSocket 升级前收到 HTTP 409，密钥错误仍返回 HTTP 401。原连接保持在线。被拒绝的 Agent 会记录设备名冲突，并按原有机制从 1 秒开始指数退避重试，最长间隔 30 秒。请停止重复进程，或为另一台设备单独配置名称和密钥。异常断网后，需要等 Relay 检测到旧连接断开，下一次重试才能接入。
+
 ## Reload · 热重载
 
 Both roles reopen the configured path every three seconds. Validate first and replace files atomically. Invalid updates keep the previous configuration. A valid Agent change restarts all its workers. For the same Relay URL and device name, the Agent carries pending subscription loss notifications across reloads, including for removed services. Clients with active subscriptions must reconnect and resubscribe. Ordinary client connections stay open, but upstream session state is reset. Relay also accepts SIGHUP on Unix or authenticated `POST /api/config/reload`. Device key changes disconnect those devices. Client credentials, grants and group changes invalidate affected sessions. Restart for listener or environment changes. The last 200 calls live in memory. Collect stderr externally for durable logs. Only the explicit `init` command creates demo files. Upstream programs can have their own storage needs.

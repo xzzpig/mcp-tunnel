@@ -33,7 +33,7 @@ var centerJS []byte
 var centerCSS []byte
 
 func newRelay(ctx context.Context, path string) (*Relay, error) {
-	r := &Relay{path: path, devices: map[string]*device{}, views: map[string]*view{}}
+	r := &Relay{path: path, devices: map[string]*device{}, connecting: map[string]bool{}, views: map[string]*view{}}
 	if e := r.reload(ctx); e != nil {
 		return nil, e
 	}

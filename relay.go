@@ -45,6 +45,7 @@ type Relay struct {
 	reloadMu                                sync.Mutex
 	verifier                                *oidc.IDTokenVerifier
 	devices                                 map[string]*device
+	connecting                              map[string]bool
 	views                                   map[string]*view
 	bindings                                sync.Map
 	audit                                   []logEntry
@@ -76,29 +77,37 @@ func (r *Relay) notifyLocked() {
 
 func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	name := q.PathValue("name")
+	token := bearer(q)
 	r.mu.Lock()
 	key := r.cfg.Agents[name]
-	r.mu.Unlock()
-	if !equal(key, bearer(q)) {
-		w.WriteHeader(401)
+	if !equal(key, token) {
+		r.mu.Unlock()
+		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	if r.devices[name] != nil || r.connecting[name] {
+		r.mu.Unlock()
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	// Reserve the name before the upgrade without holding the Relay lock during I/O.
+	r.connecting[name] = true
+	r.mu.Unlock()
+
 	ws, e := websocket.Accept(w, q, nil)
+	r.mu.Lock()
+	delete(r.connecting, name)
 	if e != nil {
+		r.mu.Unlock()
+		return
+	}
+	if key != r.cfg.Agents[name] {
+		r.mu.Unlock()
+		ws.CloseNow()
 		return
 	}
 	p := peer(q.Context(), ws)
 	d := &device{link: p, catalogs: map[string]*Catalog{}, since: time.Now(), controls: make(chan struct{}, 1)}
-	r.mu.Lock()
-	if key != r.cfg.Agents[name] {
-		r.mu.Unlock()
-		p.stop()
-		ws.CloseNow()
-		return
-	}
-	if old := r.devices[name]; old != nil {
-		old.link.stop()
-	}
 	r.devices[name] = d
 	r.joins.Add(1)
 	r.mu.Unlock()

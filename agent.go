@@ -718,7 +718,11 @@ func (t *agentTunnel) run(ctx context.Context, c Config) {
 			p.run(a.handle)
 			a.link.Store(nil)
 		} else if resp != nil {
-			slog.Warn("connection rejected", "status", resp.StatusCode)
+			if resp.StatusCode == http.StatusConflict {
+				slog.Warn("device name already in use", "device", c.Name, "status", resp.StatusCode, "retry", delay)
+			} else {
+				slog.Warn("connection rejected", "status", resp.StatusCode)
+			}
 		}
 		select {
 		case <-ctx.Done():

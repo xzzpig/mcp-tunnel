@@ -94,11 +94,15 @@ func TestBatchControlResults(t *testing.T) {
 		d := f.r.devices["home"]
 		return d != nil && d.catalogReady
 	})
-	old := conn
+	conn.CloseNow()
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		return f.r.devices["home"] == nil
+	})
 	conn, _, err = websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
 	must(t, err)
 	defer conn.CloseNow()
-	old.CloseNow()
 	must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog", Service: "c", Data: encode(Catalog{Status: "online"})}))
 	waitFor(t, func() bool {
 		f.r.mu.Lock()

@@ -140,7 +140,7 @@ mcpServers:
 
 | Field | Type | Requirement and behavior |
 | --- | --- | --- |
-| `name` | string | Required device ID from `agents`. |
+| `name` | string | Required device ID from `agents`. Use a unique ID per running Agent. The first connection keeps the name and duplicates receive HTTP 409. |
 | `relay` | string | Required base URL without `/ws` or `/mcp`. The Agent appends `/ws/<name>`. Use HTTPS. HTTP is allowed only on `localhost`, `127.0.0.1` or `[::1]`. Use a full URL without credentials, query or fragment. Encode path spaces as `%20` and literal `?` and `#` as `%3F` and `%23`. |
 | `token` | string | Required device credential, at least 32 bytes. |
 | `mcpServers` | map | Inline service definitions. Use `{}` for an empty catalog. |
