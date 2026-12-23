@@ -77,7 +77,7 @@ type worker struct {
 	cancelCycle    context.CancelFunc
 	mu             sync.Mutex
 	sessions       map[string]*localSession
-	lostSubs       map[string]bool // Pending notifications while the tunnel is down.
+	lostSubs       map[string]bool // Awaiting Relay acknowledgement.
 }
 type localSession struct {
 	// Discovery can reconnect without ending the lifetime of a business session.
@@ -341,17 +341,33 @@ func (w *worker) discover(ctx context.Context) (healthy bool) {
 			return healthy
 		case <-w.dirty:
 		case <-tick.C:
+		}
+	}
+	return healthy
+}
+
+// Session lifetimes span discovery retries, including prolonged outages.
+func (w *worker) maintain(ctx context.Context) {
+	tick := time.NewTicker(45 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 			w.clear(false)
 			if p := w.agent.link.Load(); p != nil {
 				w.checkSessions(p, false)
 			}
 		}
 	}
-	return healthy
 }
 
 func (w *worker) run(ctx context.Context) {
 	defer w.clear(true)
+	var maintenance sync.WaitGroup
+	maintenance.Go(func() { w.maintain(ctx) })
+	defer maintenance.Wait()
 	delay := time.Second
 	for ctx.Err() == nil {
 		w.announcedTools.Store(false)
@@ -491,7 +507,9 @@ func (w *worker) watchSession(id string, s *localSession) {
 }
 
 func (w *worker) reportLoss(p *Peer, id string) {
-	if p.send(Frame{Kind: "subscription-lost", Service: w.name, Session: id}) == nil {
+	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
+	defer cancel()
+	if p.request(ctx, Frame{Kind: "subscription-lost", Service: w.name, Session: id}, nil) == nil {
 		w.mu.Lock()
 		delete(w.lostSubs, id)
 		w.mu.Unlock()
@@ -525,6 +543,7 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 		w.mu.Lock()
 		s := w.sessions[f.Session]
 		delete(w.sessions, f.Session)
+		delete(w.lostSubs, f.Session) // A release also confirms the binding is gone.
 		if s != nil {
 			s.cancel()
 			if s.ready == nil {
@@ -622,13 +641,16 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 
 // A release may have been lost while disconnected. Only the Relay knows
 // which downstream bindings survived; check them again after reconnect.
-// Periodic checks only need subscriptions, which bypass idle cleanup.
+// Periodic checks cover subscriptions and outstanding loss reports.
 func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	w.mu.Lock()
 	var ids, lost []string
-	if reconnect {
-		for id := range w.lostSubs {
+	for id := range w.lostSubs {
+		if reconnect {
 			lost = append(lost, id)
+		} else {
+			// Older Relays do not reply to loss notifications but still send releases.
+			ids = append(ids, id)
 		}
 	}
 	for id, s := range w.sessions {
@@ -638,7 +660,7 @@ func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	}
 	w.mu.Unlock()
 	for _, id := range lost {
-		w.reportLoss(p, id)
+		go w.reportLoss(p, id)
 	}
 	for _, id := range ids {
 		if p.send(Frame{Kind: "check-session", Service: w.name, Session: id}) != nil {

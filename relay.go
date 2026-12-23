@@ -686,6 +686,9 @@ func filterResourceUpdates(next mcp.MethodHandler) mcp.MethodHandler {
 func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, error) {
 	value, ok := r.bindings.Load(f.Session)
 	if !ok {
+		if f.Kind == "subscription-lost" {
+			return nil, nil // Already released, including after a Relay restart.
+		}
 		return nil, denied
 	}
 	b := value.(*binding)
@@ -702,9 +705,7 @@ func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, 
 	s := b.session
 	switch f.Kind {
 	case "subscription-lost":
-		// Close waits for active requests, whose replies use this same read loop.
-		go s.Close()
-		return nil, nil
+		return nil, s.Close()
 	case "progress":
 		var q mcp.ProgressNotificationParams
 		if json.Unmarshal(f.Data, &q) == nil {

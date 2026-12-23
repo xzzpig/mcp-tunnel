@@ -191,3 +191,94 @@ func TestHealthProbes(t *testing.T) {
 		}
 	}
 }
+
+func TestMaintenanceDuringDiscoveryFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		w := onlineWorker()
+		w.cfg.URL = "http://%" // Fail every discovery attempt without any network I/O.
+		for _, id := range []string{"idle", "active", "subscribed"} {
+			a, b := mcp.NewInMemoryTransports()
+			_, err := demoServer().Connect(ctx, a, nil)
+			must(t, err)
+			cs, err := mcp.NewClient(app, nil).Connect(ctx, b, nil)
+			must(t, err)
+			life, stop := context.WithCancel(ctx)
+			w.sessions[id] = &localSession{client: cs, life: life, cancel: stop, last: time.Now()}
+		}
+		w.sessions["active"].active = 1
+		w.sessions["subscribed"].subscriptions = map[string]bool{"demo://news": true}
+		go w.run(ctx)
+		time.Sleep(19 * time.Minute)
+		synctest.Wait()
+		w.mu.Lock()
+		count := len(w.sessions)
+		w.mu.Unlock()
+		if w.info.Load().Status != "offline" || count != 3 {
+			t.Fatal("expected offline service with all sessions retained before expiry")
+		}
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.sessions["idle"] != nil || w.sessions["active"] == nil || w.sessions["subscribed"] == nil {
+			t.Fatalf("expected only the idle session to expire, got %v", w.sessions)
+		}
+	})
+}
+
+func TestLossRetryAfterUnconfirmedWrite(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	received := make(chan Frame, 1)
+	drop := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		conn, err := websocket.Accept(rw, req, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		var frame Frame
+		if wsjson.Read(ctx, conn, &frame) == nil {
+			received <- frame
+		}
+		// Drop the tunnel before processing or acknowledging the frame.
+	}))
+	defer drop.Close()
+	w := onlineWorker()
+	w.lostSubs = map[string]bool{"gone": true}
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(drop.URL, "http"), nil)
+	must(t, err)
+	p := peer(ctx, conn)
+	go p.run(w.agent.handle)
+	w.reportLoss(p, "gone")
+	select {
+	case f := <-received:
+		if f.Kind != "subscription-lost" || f.Session != "gone" {
+			t.Fatal(f)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if !w.lostSubs["gone"] {
+		t.Fatal("forgot loss before acknowledgement")
+	}
+
+	// A fresh Relay has no such binding. Replaying the loss must still succeed.
+	f := setup(t)
+	conn, _, err = websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
+	must(t, err)
+	defer conn.CloseNow()
+	p = peer(ctx, conn)
+	go p.run(w.agent.handle)
+	w.checkSessions(p, true)
+	confirmed := func() bool { w.mu.Lock(); defer w.mu.Unlock(); return len(w.lostSubs) == 0 }
+	waitFor(t, confirmed)
+
+	// Legacy Relays can confirm a missing binding via check-session/release.
+	w.mu.Lock()
+	w.lostSubs["legacy"] = true
+	w.mu.Unlock()
+	w.checkSessions(p, false)
+	waitFor(t, confirmed)
+}

@@ -47,8 +47,10 @@ The regular race suite covers the following paths over local transports. Run the
 | Reload / 配置重载 | Replace config while GET and DELETE hang / GET 和 DELETE 挂起时替换配置并恢复上线 | `TestAgentReloadDuringSSEHandshake` |
 | Discovery and calls / 发现与调用 | Interrupted discovery, repeated start, in-flight calls and queued work / 发现失败、重复启动、调用继续、控制取消和队列回收 | `TestDiscoveryFailureDuringCall`, `TestStopCancelsQueue` |
 | Catalog refresh / 目录刷新 | Retain templates on timeout and publish other changes / 模板查询超时时保留旧模板并发布其他变更 | `TestTemplateDiscoveryFailure`, `TestTemplateTimeoutPublishesOtherChanges` |
+| Offline cleanup / 离线回收 | Advance virtual time through discovery failures and preserve calls and subscriptions / 用虚拟时钟验证发现持续失败时仅回收空闲会话 | `TestMaintenanceDuringDiscoveryFailure` |
 | Subscription / 订阅 | Delivery, unsubscribe, isolation, upstream loss and resubscription / 更新送达、退订、隔离、上游会话丢失及重新订阅 | `TestSubscriptionAcrossIdleLimits`, `TestSubscriptionIsolation`, `TestUpstreamSubscriptionLoss` |
 | Stream loss / 断流 | Grace period, failed reconnects, orphan cleanup / 宽限期、失败重连及孤儿清理 | `TestSubscriptionStreamLoss`, `TestSubscriptionIdleAndReconciliation` |
+| Loss acknowledgement / 失效通知回执 | Drop the tunnel before acknowledgement, replay on reconnect and verify legacy release / 回执前断线、重连补发和旧版释放确认 | `TestLossRetryAfterUnconfirmedWrite` |
 | Tunnel reconnect / 隧道重连 | Session continuity, orphan cleanup after Relay restart and catalog replay / 会话保留、Relay 重启后清理失效会话及清单重放 | `TestGateway`, `TestRelayRestartReleasesOrdinarySession`, `TestReconnectPublicationOrder`, `TestBatchControlResults` |
 
 ### Configuration consistency / 配置一致性测试矩阵

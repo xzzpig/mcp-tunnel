@@ -144,7 +144,13 @@ func (p *Peer) run(handle func(context.Context, Frame) (any, error)) {
 				}
 				p.send(reply)
 			}
-		case "call":
+		case "call", "subscription-lost":
+			// Older Agents sent one-way loss notifications. Closing a session
+			// can wait on in-flight replies, so keep the read loop free.
+			if f.Kind == "subscription-lost" && f.ID == "" {
+				go handle(p.ctx, f)
+				continue
+			}
 			ctx, cancel := context.WithCancel(p.ctx)
 			p.running.Store(f.ID, cancel)
 			go func() {
