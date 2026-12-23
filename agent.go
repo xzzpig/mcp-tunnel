@@ -77,6 +77,7 @@ type worker struct {
 	cancelCycle    context.CancelFunc
 	mu             sync.Mutex
 	sessions       map[string]*localSession
+	lostSubs       map[string]bool // Pending notifications while the tunnel is down.
 }
 type localSession struct {
 	// Discovery can reconnect without ending the lifetime of a business session.
@@ -360,14 +361,20 @@ func (w *worker) run(ctx context.Context) {
 		go func() { done <- w.discover(cycle) }()
 		interrupted := true
 		var action string
-		select {
-		case <-ctx.Done():
-		case action = <-w.control:
-		case healthy := <-done:
-			interrupted = false
-			if healthy {
-				delay = time.Second
+		for {
+			select {
+			case <-ctx.Done():
+			case action = <-w.control:
+				if action == "start" {
+					continue // Discovery is already connecting or online.
+				}
+			case healthy := <-done:
+				interrupted = false
+				if healthy {
+					delay = time.Second
+				}
 			}
+			break
 		}
 		cancel()
 		w.publish(&Catalog{Status: "offline"})
@@ -381,7 +388,9 @@ func (w *worker) run(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case action = <-w.control:
-				w.clear(true)
+				if action != "start" {
+					w.clear(true)
+				}
 			case <-time.After(delay):
 				delay = min(delay*2, 30*time.Second)
 			}
@@ -445,19 +454,47 @@ func (w *worker) acquire(ctx, cycle context.Context, id string) (*localSession, 
 			s.life, s.cancel = context.WithCancel(context.Background())
 			s.subscriptions = make(map[string]bool)
 			s.subGate = make(chan struct{}, 1)
-			go func() {
-				cs.Wait()
-				w.mu.Lock()
-				if w.sessions[id] == s {
-					delete(w.sessions, id)
-				}
-				w.mu.Unlock()
-			}()
+			go w.watchSession(id, s)
 		}
 		s.active++
 		s.calls.Add(1)
 		w.mu.Unlock()
 		return s, func() { defer s.calls.Done(); w.mu.Lock(); s.active--; s.last = time.Now(); w.mu.Unlock() }, nil
+	}
+}
+
+func (w *worker) watchSession(id string, s *localSession) {
+	s.client.Wait()
+	w.mu.Lock()
+	if w.sessions[id] != s {
+		w.mu.Unlock()
+		return // Already released or deliberately stopped.
+	}
+	delete(w.sessions, id)
+	s.cancel()
+	w.mu.Unlock()
+
+	// Let admitted subscribe/unsubscribe calls record their final result.
+	s.calls.Wait()
+	if len(s.subscriptions) == 0 {
+		return
+	}
+	w.mu.Lock()
+	if w.lostSubs == nil {
+		w.lostSubs = make(map[string]bool)
+	}
+	w.lostSubs[id] = true
+	w.mu.Unlock()
+	if p := w.agent.link.Load(); p != nil {
+		w.reportLoss(p, id)
+	}
+}
+
+func (w *worker) reportLoss(p *Peer, id string) {
+	if p.send(Frame{Kind: "subscription-lost", Service: w.name, Session: id}) == nil {
+		w.mu.Lock()
+		delete(w.lostSubs, id)
+		w.mu.Unlock()
 	}
 }
 
@@ -588,13 +625,21 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 // Periodic checks only need subscriptions, which bypass idle cleanup.
 func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	w.mu.Lock()
-	var ids []string
+	var ids, lost []string
+	if reconnect {
+		for id := range w.lostSubs {
+			lost = append(lost, id)
+		}
+	}
 	for id, s := range w.sessions {
 		if reconnect || len(s.subscriptions) > 0 {
 			ids = append(ids, id)
 		}
 	}
 	w.mu.Unlock()
+	for _, id := range lost {
+		w.reportLoss(p, id)
+	}
 	for _, id := range ids {
 		if p.send(Frame{Kind: "check-session", Service: w.name, Session: id}) != nil {
 			return

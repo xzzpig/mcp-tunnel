@@ -259,3 +259,53 @@ func TestTemplateTimeoutPublishesOtherChanges(t *testing.T) {
 		t.Fatalf("expected tool removal with previous template retained: %s", encode(cat))
 	}
 }
+
+func TestUpstreamSubscriptionLoss(t *testing.T) {
+	ctx := t.Context()
+	upstream := make(chan *mcp.ServerSession, 3)
+	s := mcp.NewServer(app, &mcp.ServerOptions{
+		SubscribeHandler:   func(_ context.Context, q *mcp.SubscribeRequest) error { upstream <- q.Session; return nil },
+		UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil },
+	})
+	s.AddResource(&mcp.Resource{URI: "demo://news", Name: "news"}, nil)
+	f := serveUpstream(t, s)
+	const uri = "gateway://home/demo/demo://news"
+	events := make(chan int, 8)
+	subscribe := func(n int) *mcp.ClientSession {
+		c := mcp.NewClient(app, &mcp.ClientOptions{ResourceUpdatedHandler: func(_ context.Context, q *mcp.ResourceUpdatedNotificationRequest) {
+			if q.Params.URI == uri {
+				events <- n
+			}
+		}})
+		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+		must(t, err)
+		t.Cleanup(func() { cs.Close() })
+		must(t, cs.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+		return cs
+	}
+	first := subscribe(1)
+	lost := <-upstream
+	subscribe(2)
+	must(t, lost.Close())
+	closed := make(chan struct{})
+	go func() { first.Wait(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(6 * time.Second):
+		t.Fatal("downstream session survived loss of subscribed upstream")
+	}
+	subscribe(3)
+	must(t, s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
+	want := map[int]bool{2: true, 3: true}
+	for len(want) > 0 {
+		select {
+		case n := <-events:
+			if !want[n] {
+				t.Fatalf("unexpected subscriber %d", n)
+			}
+			delete(want, n)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("missing notifications for %v", want)
+		}
+	}
+}

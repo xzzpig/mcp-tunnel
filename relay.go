@@ -701,6 +701,10 @@ func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, 
 	}
 	s := b.session
 	switch f.Kind {
+	case "subscription-lost":
+		// Close waits for active requests, whose replies use this same read loop.
+		go s.Close()
+		return nil, nil
 	case "progress":
 		var q mcp.ProgressNotificationParams
 		if json.Unmarshal(f.Data, &q) == nil {

@@ -23,9 +23,9 @@ Use a Bearer admin key except for the probes. The dashboard omits credentials.
 | POST | /api/agents/{id}/servers/{service}/{op} | Request start, stop or restart, then check status |
 | POST | /api/config/reload | Read and validate the Relay configuration |
 
-Control requests return success once the Agent accepts the command into its queue. Check the service catalog for completion. A full queue or missing acknowledgement returns HTTP 502. A timeout can leave the outcome unknown. Check service state before retrying.
+Control requests return success once the Agent accepts the command into its queue. Check the service catalog for completion. Repeating `start` while connecting or online leaves existing calls and sessions intact. Use `restart` to force a new connection. A full queue or missing acknowledgement returns HTTP 502. A timeout can leave the outcome unknown. Check service state before retrying.
 
-Agent 确认命令入队后管理接口返回成功，实际执行结果请查看服务状态。队列满或未收到确认时返回 HTTP 502。超时后命令可能已执行，重试前请先检查状态。
+Agent 确认命令入队后管理接口返回成功，实际执行结果请查看服务状态。连接中或在线时重复执行 `start` 不会中断现有调用和会话。需要强制重连时使用 `restart`。队列满或未收到确认时返回 HTTP 502。超时后命令可能已执行，重试前请先检查状态。
 
 Each connection starts with `syncing: true` until the Agent finishes replaying all service catalogs. Batch actions return HTTP 409 during sync. Older Agents without the completion marker cannot enable batch actions. Starting a command from either the catalog or the results panel invalidates previous retries for the affected services. The console disables overlapping commands until a response arrives or the 15-second browser timeout expires. Missing or inconsistent reports are marked `unknown` with no retry button.
 
@@ -53,6 +53,10 @@ The stateful Relay targets `2025-11-25`. The Go SDK client requesting `2026-07-2
 An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay checks every 30 seconds for sessions idle for 15 minutes. A subscribed session with a connected SSE stream stays active without POST keepalives. Losing the last stream starts a fresh idle window. Unsubscribe or close the session to release subscriptions. Workers reclaim idle sessions after 20 minutes unless they still have active subscriptions. On reconnect, the Agent checks all session bindings with the Relay and releases orphaned sessions. Periodic checks only cover subscribed sessions. If a template query times out during an online refresh, the Agent keeps the previous templates and publishes other catalog changes. A failed discovery refresh blocks new work and cancels queued calls, while admitted calls keep their own deadlines. Explicit stops and restarts cancel blocked discovery and running calls independently. Remote cancellation is best effort. Stateless clients cannot expect persistent state across requests.
 
 Agent 的发现连接独立于业务会话。发现异常会拒绝新请求并取消排队，不中断已执行的调用。主动停止或重启时会分别取消阻塞的发现请求和已执行的调用。Relay 每 30 秒检查一次空闲超过 15 分钟的会话。有订阅且 SSE 连接正常时无需额外 POST 保活，最后一条 SSE 连接断开后重新计时。仍有订阅的会话不受 Agent 的 20 分钟空闲回收限制。隧道重连时，Agent 向 Relay 核对全部业务会话的绑定，释放失效会话。定期核对仅覆盖有订阅的会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。目录通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。在线刷新时若资源模板查询超时，Agent 会保留旧模板并发布其他目录变更。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
+
+If an upstream session with active subscriptions ends unexpectedly, the Agent notifies the Relay, which closes the affected downstream MCP session. The client must reconnect and resubscribe, including to other resources on that session. If the tunnel is offline, the Agent holds the notification in memory until it reconnects. Upgrade both components to enable this behavior.
+
+有订阅的上游会话意外结束时，Agent 会通知 Relay 关闭对应的下游 MCP 会话。客户端需重新连接并恢复该会话的全部订阅，包括同一会话中其他服务的订阅。若隧道离线，Agent 会在内存中暂存通知，重连后补发。此功能需同时更新 Agent 和 Relay。
 
 ## Troubleshooting · 排查问题
 

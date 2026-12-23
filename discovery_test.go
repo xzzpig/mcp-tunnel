@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 func TestDiscoveryFailureDuringCall(t *testing.T) {
-	for _, action := range []string{"refresh", "stop", "restart"} {
+	for _, action := range []string{"refresh", "start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
@@ -94,10 +95,26 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 				}
 				_, err := w.agent.handle(ctx, Frame{Kind: "control", Service: w.name, Method: action})
 				must(t, err)
+				if action == "start" {
+					// Consuming a second start proves the first was processed.
+					select {
+					case w.control <- "start":
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
+					waitFor(t, func() bool { return len(w.control) == 0 })
+					w.mu.Lock()
+					session := w.sessions["a"]
+					w.mu.Unlock()
+					if session == nil || session.life.Err() != nil {
+						t.Fatal("start dropped the running session")
+					}
+					close(finish)
+				}
 			}
 			select {
 			case err := <-result:
-				if action == "refresh" {
+				if action == "refresh" || action == "start" {
 					must(t, err)
 				} else if err == nil {
 					t.Fatal("explicit control left call running")
@@ -111,7 +128,7 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("call did not finish")
 			}
-			if action != "refresh" {
+			if action != "refresh" && action != "start" {
 				want := "stopped"
 				if action == "restart" {
 					want = "online"
@@ -131,7 +148,7 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 }
 
 func closeIfRunning(action string, finish chan struct{}) {
-	if action != "refresh" {
+	if action != "refresh" && action != "start" {
 		close(finish)
 	}
 }
@@ -197,6 +214,32 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	must(t, err)
 	w.checkSessions(p, false)
 	waitFor(t, empty)
+
+	// The upstream can disappear while the Agent has no tunnel to report it on.
+	must(t, cs.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+	w.agent.link.Store(nil)
+	w.mu.Lock()
+	var upstream *mcp.ClientSession
+	for _, session := range w.sessions {
+		upstream = session.client
+	}
+	w.mu.Unlock()
+	if upstream == nil {
+		t.Fatal("missing subscribed session")
+	}
+	must(t, upstream.Close())
+	waitFor(t, func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return len(w.lostSubs) == 1
+	})
+	w.agent.link.Store(p)
+	w.checkSessions(p, true)
+	waitFor(t, func() bool {
+		found := false
+		f.r.bindings.Range(func(_, _ any) bool { found = true; return false })
+		return !found
+	})
 }
 
 // A fresh Relay has no bindings and cannot send releases for old clients.
@@ -208,6 +251,19 @@ func TestRelayRestartReleasesOrdinarySession(t *testing.T) {
 	f := setup(t)
 	next, err := newRelay(t.Context(), f.r.path)
 	must(t, err)
+	t.Cleanup(func() {
+		next.mu.Lock()
+		defer next.mu.Unlock()
+		views := maps.Clone(next.views)
+		next.invalidate()
+		for _, v := range views {
+			select {
+			case <-v.done:
+			default:
+				t.Error("second Relay did not signal its view watcher to stop")
+			}
+		}
+	})
 	before, after := f.r.handler(), next.handler()
 	var restarted atomic.Bool
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
