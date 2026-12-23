@@ -61,11 +61,11 @@ ingress:
   className: ""
   annotations: {}
   labels: {}
-  # Omit paths to route only /mcp, /ws and /.well-known.
+  # Omit paths to route the entire Relay, including the console and admin API.
   hosts: []
   # - host: mcp.example.com
   #   paths:
-  #     - path: /mcp
+  #     - path: /
   #       pathType: Prefix
   tls: []
   # - secretName: mcp-tunnel-tls

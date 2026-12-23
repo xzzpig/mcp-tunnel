@@ -93,7 +93,15 @@ assert [rule["host"] for rule in rules] == ["mcp.example.com", "tools.example.co
 custom = rules[1]["http"]["paths"]
 assert [(p["path"], p["pathType"]) for p in custom] == [("/mcp/home", "Prefix"), ("/ws", "Exact")]
 paths = rules[0]["http"]["paths"]
-assert [p["path"] for p in paths] == ["/mcp", "/ws", "/.well-known"]
+assert [(p["path"], p["pathType"]) for p in paths] == [("/", "Prefix")]
+for manifest in (render(dict(values, ingress=dict(values["ingress"], enabled=True)))["Ingress"],
+                 next(d for d in yaml.safe_load_all(Path("deploy/k3s.yaml").read_text()) if d["kind"] == "Ingress")):
+    routes = manifest["spec"]["rules"][0]["http"]["paths"]
+    assert [(p["path"], p["pathType"]) for p in routes] == [("/", "Prefix")]
+restricted = ["/mcp", "/ws", "/.well-known"]
+limited = {"enabled": True, "hosts": [{"host": "mcp.example.com", "paths": [{"path": p} for p in restricted]}]}
+routes = render(dict(external, ingress=limited))["Ingress"]["spec"]["rules"][0]["http"]["paths"]
+assert [p["path"] for p in routes] == restricted
 assert all(p["backend"]["service"]["port"]["number"] == 8080 for p in paths + custom)
 
 render({}, "exactly one")

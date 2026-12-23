@@ -4,9 +4,9 @@
 
 ## Network and identity · 网络与认证
 
-Expose only /mcp and its subpaths, /ws/ for WebSocket upgrades, and /.well-known/ for discovery over HTTPS. Preserve Authorization, Mcp-Session-Id and MCP-Protocol-Version. Disable response buffering for SSE. Use a proxy idle timeout above the 20-second heartbeat. Restrict /, /api and /metrics to your management network. Limit requests at the ingress. Keep one replica. WebSocket frames are limited to 64 MiB including JSON and base64 overhead.
+Use HTTPS and forward WebSocket upgrades on /ws/. Preserve Authorization, Mcp-Session-Id and MCP-Protocol-Version. Disable response buffering for SSE. Use a proxy idle timeout above the 20-second heartbeat. Limit requests at the ingress. Keep one replica. WebSocket frames are limited to 64 MiB including JSON and base64 overhead.
 
-公网仅开放上述 MCP、隧道与发现路径，管理端口走内网。禁止缓存流式响应。设备密钥丢失时请在两端更换。避免两个 Agent 同时使用同一设备名。修改权限会关闭已有客户端会话，请重新连接。
+公网使用 HTTPS，透传认证头并允许 /ws/ 的 WebSocket 升级。禁止缓存流式响应。设备密钥丢失时请在两端更换。避免两个 Agent 同时使用同一设备名。修改权限会关闭已有客户端会话，请重新连接。
 
 ## Test the dev image · 测试开发镜像
 
@@ -118,7 +118,7 @@ Specific versions above are examples. Omit `--version` to select the latest stab
 | `service.nodePort` / `service.externalTrafficPolicy` | `null` / `""` | NodePort or LoadBalancer only · 固定节点端口、外部流量策略（Cluster 或 Local） |
 | `service.loadBalancerSourceRanges` | `[]` | LoadBalancer source CIDRs where supported · 负载均衡器允许的来源网段，需控制器支持 |
 | `ingress.enabled` / `ingress.hosts` | `false` / `[]` | Each rule needs a host when enabled · 启用时至少填写一个域名 |
-| `ingress.hosts[].paths` | `/mcp`, `/ws`, `/.well-known` | Each path has a `path` and optional `pathType` (default `Prefix`) · 每个域名单独配置路径和匹配类型 |
+| `ingress.hosts[].paths` | `/` (Prefix) | Each path has a `path` and optional `pathType` (default `Prefix`) · 每个域名单独配置路径和匹配类型 |
 | `ingress.className` | `""` | Ingress class · 控制器类名 |
 | `ingress.annotations` / `ingress.labels` | `{}` / `{}` | Ingress metadata · 注解与标签 |
 | `ingress.tls` | `[]` | Optional TLS entries with `hosts` and `secretName` · 可配置多组域名与证书 |
@@ -136,9 +136,24 @@ Direct NodePort or LoadBalancer access includes all management endpoints. Keep C
 
 直接公开 NodePort 或 LoadBalancer 会同时公开管理接口。使用 Ingress 时建议保留 ClusterIP。升级时保持发布名和资源名称不变，使用完整参数文件和 `--reset-values`，域名与证书按下方 `hosts`、`tls` 列表填写。
 
-For public access, add this block to your values and provide a TLS certificate via your controller or a separate TLS Secret. Omit `paths` for the three routes below. Explicit paths replace the defaults for that host. A `/` prefix also exposes the console and management API. With `tls: []` the Chart omits the TLS section. Ensure HTTPS is terminated upstream.
+With Ingress enabled, omitting `paths` now routes **all endpoints**, including the console, admin API, metrics and probes. The static K3s manifest also uses this default. Configure HTTPS before using credentials. With the example below, open `https://mcp.example.org/` and enter the Relay admin key. Use `https://mcp.example.org/mcp` for MCP clients.
 
-需要公网访问时，将下段加入参数文件，通过控制器签发证书或单独提供 TLS Secret。省略 `paths` 时默认使用下方三条路径。显式配置会替换该域名的默认路径。将 `/` 设为前缀会同时公开管理台和管理 API。`tls: []` 时不生成 TLS 段，公网部署请确保上层已处理 HTTPS。
+启用 Ingress 后，省略 `paths` 会转发**全部接口**，包括管理台、管理 API、指标和健康检查。K3s 静态清单也使用这个默认值。请先配置 HTTPS。按下例部署后，用 Relay 管理密钥登录 `https://mcp.example.org/`，MCP 客户端连接 `https://mcp.example.org/mcp`。
+
+```yaml
+ingress:
+  enabled: true
+  hosts:
+    - host: mcp.example.org
+  tls:
+    - secretName: mcp-tunnel-tls
+      hosts:
+        - mcp.example.org
+```
+
+**Before upgrading**, check every host. To keep management endpoints private, set the following explicit paths on that host. They replace the default. Use port forwarding for the console. With `tls: []`, arrange TLS termination upstream.
+
+**升级前请检查每个域名**。若要保留原有的访问限制，请在对应域名下显式指定以下路径，管理台通过端口转发访问。反过来，若沿用旧示例且想开放管理台，请删除该域名的整个 `paths` 字段。使用 `tls: []` 时需在上层处理 HTTPS。
 
 ```yaml
 ingress:
@@ -147,15 +162,11 @@ ingress:
     - host: mcp.example.org
       paths:
         - path: /mcp
-          pathType: Prefix
         - path: /ws
-          pathType: Prefix
         - path: /.well-known
-          pathType: Prefix
   tls:
     - secretName: mcp-tunnel-tls
-      hosts:
-        - mcp.example.org
+      hosts: [mcp.example.org]
 ```
 
 ### Environment variables · 环境变量

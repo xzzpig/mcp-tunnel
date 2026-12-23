@@ -1,5 +1,5 @@
 {{- if .Values.ingress.enabled }}
-{{- $defaults := list (dict "path" "/mcp") (dict "path" "/ws") (dict "path" "/.well-known") }}
+{{- $defaults := list (dict "path" "/") }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

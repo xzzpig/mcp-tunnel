@@ -58,7 +58,7 @@ Rules use `device/service/originalTool`. A single `*` matches a whole segment. T
 
 ## Connect a private device
 
-Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. Keep the console, management API and metrics private.
+Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. To keep the console, management API and metrics private, set [explicit Ingress paths](deployment.md#kubernetes).
 
 1. Select **本地生成配置** in the console. Enter the gateway URL, device, service and tool names. Choose HTTP, SSE, stdio or a reference to an existing `.mcp.json`. The browser generates two editable YAML files locally with three fresh keys. Protect the downloads and merge changes manually for existing installations.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.

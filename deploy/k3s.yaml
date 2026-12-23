@@ -112,21 +112,7 @@ spec:
     - host: "mcp.example.com"
       http:
         paths:
-          - path: "/mcp"
-            pathType: Prefix
-            backend:
-              service:
-                name: "mcp-tunnel"
-                port:
-                  number: 3000
-          - path: "/ws"
-            pathType: Prefix
-            backend:
-              service:
-                name: "mcp-tunnel"
-                port:
-                  number: 3000
-          - path: "/.well-known"
+          - path: "/"
             pathType: Prefix
             backend:
               service:

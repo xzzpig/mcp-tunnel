@@ -1,6 +1,22 @@
+{{- if .Values.ingress.enabled }}
+{{- $tlsHosts := list }}
+{{- range .Values.ingress.tls }}
+  {{- $tlsHosts = concat $tlsHosts (.hosts | default list) }}
+{{- end }}
+{{- range .Values.ingress.hosts }}
+  {{- $host := .host }}
+  {{- range .paths | default (list (dict "path" "/")) }}
+    {{- if and (eq .path "/") (eq (.pathType | default "Prefix") "Prefix") }}
+Console: {{ if has $host $tlsHosts }}https{{ else }}http{{ end }}://{{ $host }}/
+    {{- end }}
+  {{- end }}
+{{- end }}
+Use HTTPS for remote access before entering credentials.
+{{- end }}
+
 Forward the Relay Service to your local machine:
   kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "tunnel.fullname" . }} 3000:{{ .Values.service.port }}
 
 Console: http://127.0.0.1:3000/
 MCP:     http://127.0.0.1:3000/mcp
-Use separate admin and client credentials. Keep the console private.
+Use separate admin and client credentials.

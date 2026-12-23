@@ -88,15 +88,9 @@ ingress:
   className: ""
   annotations: {}
   labels: {}
+  # Default / includes the console and API. 省略 paths 时开放管理台和 API。
   hosts:
     - host: mcp.example.org
-      paths:
-        - path: /mcp
-          pathType: Prefix
-        - path: /ws
-          pathType: Prefix
-        - path: /.well-known
-          pathType: Prefix
   tls:
     - secretName: mcp-tunnel-tls
       hosts:

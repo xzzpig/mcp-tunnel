@@ -58,7 +58,7 @@ go build -o mcp-tunnel .
 
 ## 接入内网设备
 
-单副本 Relay 放在 HTTPS 入口后，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。管理台、管理 API 和指标仅对私网开放。
+单副本 Relay 放在 HTTPS 入口后，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。如需限制管理台、管理 API 和指标的访问，请[显式配置 Ingress 路径](deployment.md#kubernetes)。
 
 1. 在管理台点击「本地生成配置」，输入网关地址、设备、服务和工具名，选择 HTTP、SSE、stdio 或引用已有 `.mcp.json`。浏览器在本地生成两份可编辑的 YAML，含三把新密钥。请安全保存下载文件，已有配置请手动合并。
 2. 把 `relay.yaml` 以只读方式挂载给 Relay，将 `agent.yaml` 交给内网设备。也可用 `mcp-tunnel key` 分别生成密钥，参考 [Relay](../examples/relay.yaml) 与 [Agent](../examples/agent.yaml) 示例配置。两端设备名和设备密钥必须一致，MCP 客户端仅使用自己的 token。

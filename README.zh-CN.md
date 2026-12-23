@@ -16,6 +16,8 @@
 
 [Helm 参数示例](deploy/chart/values.example.yaml) · 填写 `config` 即可由 Helm 创建 Relay 配置 Secret，也可用 `existingSecret` 引用已有 Secret。
 
+启用 Ingress、配置 TLS 并省略 `paths` 后，用管理密钥登录 `https://<域名>/`，MCP 地址为 `https://<域名>/mcp`。此配置同时转发管理 API 和指标。
+
 ![管理台显示两台在线设备和各自的服务](docs/images/overview.png)
 
 ## 本机体验

@@ -16,6 +16,8 @@ One Go binary runs either role. The Relay supports a read-only filesystem and ne
 
 [Helm values example](deploy/chart/values.example.yaml) · Use `config` to let Helm create the Relay Secret or `existingSecret` to reference one.
 
+Enable Ingress and omit `paths` to serve the console at `https://<host>/` and MCP at `https://<host>/mcp`. Configure TLS first. This also routes the admin API and metrics.
+
 ![Relay console with two connected devices](docs/images/overview.png)
 
 ## Try it locally
