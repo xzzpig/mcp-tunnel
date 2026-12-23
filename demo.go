@@ -35,7 +35,7 @@ func initDemo(dir string) error {
 	}
 	admin, device, client := secret(), secret(), secret()
 	relay := map[string]any{"listen": "127.0.0.1:3000", "admin": admin, "agents": map[string]string{"home": device}, "clients": map[string]any{"assistant": map[string]any{"token": client, "allow": []string{"home/demo/hello", "home/demo/@resources", "home/demo/@prompts"}}}, "groups": map[string][]string{"desk": {"home/demo/hello"}}}
-	agent := map[string]any{"relay": "http://127.0.0.1:3000", "name": "home", "token": device, "servers": map[string]any{"demo": map[string]any{"command": []string{exe, "demo"}}}}
+	agent := map[string]any{"relay": "http://127.0.0.1:3000", "name": "home", "token": device, "mcpServers": map[string]any{"demo": map[string]any{"type": "stdio", "command": exe, "args": []string{"demo"}}}}
 	if e = save(filepath.Join(dir, "relay.json"), relay); e != nil {
 		return e
 	}

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "demo": {
+      "command": "./mcp-tunnel",
+      "args": ["demo"]
+    },
+    "desktop": {
+      "type": "http",
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": { "Authorization": "Bearer ${UPSTREAM_TOKEN}" }
+    }
+  }
+}

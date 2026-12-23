@@ -6,7 +6,7 @@
 
 ## File format and secrets
 
-Use a separate file for each process. Supply one YAML document or JSON object with lowercase field names. Unknown fields, duplicate YAML keys and extra documents fail validation. The [JSON Schema](../examples/config.schema.json) helps editors. Always validate with the binary before deployment.
+Use a separate file for each process. Supply one YAML document or JSON object with case-sensitive field names. Unknown fields, duplicate YAML keys and extra documents fail validation. The [JSON Schema](../examples/config.schema.json) helps editors. Always validate with the binary before deployment.
 
 Run `./mcp-tunnel key` separately for each credential. It prints 64 random hexadecimal characters. The Relay requires distinct admin, device and client keys of at least 32 bytes each. Treat all configuration files and generator downloads as secrets.
 
@@ -56,7 +56,7 @@ aliases:
 | `aliases.<device/service/tool>` | string | Optional replacement for the original tool name before prefixing. Use exact paths. |
 | `oidc` | object | Optional external JWT verification. See [OIDC](#oidc). |
 
-Device, client, group and service IDs are case sensitive. Use 1–48 ASCII letters, digits, dots or hyphens and start with a letter or digit. Device ID `groups` is reserved. Use one active Agent per device ID.
+Device, client, group and service IDs are case sensitive. Use 1–48 ASCII letters, digits, dots or hyphens and start with a letter or digit. Device ID `groups` is reserved. Service IDs also accept underscores after the first character. Use one active Agent per device ID.
 
 ## Permissions
 
@@ -108,23 +108,28 @@ oidc:
 name: home
 relay: https://mcp.example.org
 token: ${DEVICE_KEY}
-servers:
+mcpServers:
   demo:
-    command: ["./mcp-tunnel", "demo"]
-    dir: "."
+    type: stdio
+    command: "./mcp-tunnel"
+    args: ["demo"]
+    cwd: "."
     env:
       LANG: "C.UTF-8"
-    timeout: 30s
-    concurrency: 2
+    tunnel:
+      timeout: 30s
+      concurrency: 2
   desktop:
+    type: http
     url: http://127.0.0.1:8000/mcp
     headers:
       Authorization: "Bearer ${UPSTREAM_TOKEN}"
-    concurrency: 1
-    callbacks: false
+    tunnel:
+      concurrency: 1
+      callbacks: false
   legacy:
+    type: sse
     url: http://127.0.0.1:9000/sse
-    sse: true
 ```
 
 | Field | Type | Requirement and behavior |
@@ -132,27 +137,53 @@ servers:
 | `name` | string | Required device ID from `agents`. |
 | `relay` | string | Required base URL without `/ws` or `/mcp`. The Agent appends `/ws/<name>`. |
 | `token` | string | Required device credential, at least 32 bytes. |
-| `servers` | map | Service ID to service configuration. Use `{}` for no services. |
+| `mcpServers` | map | Inline service definitions. Use `{}` for an empty catalog. |
+| `include` | array | External files. Supply `mcpServers`, `include` or both. |
 
 Relay and OIDC base URLs require HTTPS except for HTTP on `localhost`, `127.0.0.1` or `[::1]`. Embedded credentials are rejected. Use a clean base URL without query or fragment.
 
-### Service fields under `servers.<id>`
+### Service fields under `mcpServers.<id>`
 
 Choose exactly one of `command` and `url` per service.
 
 | Field | Type | Default and constraints |
 | --- | --- | --- |
-| `command` | string[] | stdio executable followed by individual arguments. No implicit shell. Prefer absolute paths. |
-| `dir` | string | stdio working directory. Defaults to Agent working directory. |
+| `type` | string | `stdio`, `http` or `sse`. If omitted, a command implies stdio and a URL implies Streamable HTTP. |
+| `command` | string | Executable only. Prefer an absolute path. |
+| `args` | string[] | Individual arguments, default `[]`. No implicit shell. |
+| `cwd` | string | stdio working directory. Defaults to Agent working directory. |
 | `env` | map of strings | Extra stdio environment. Empty by default. |
 | `url` | string | Full HTTP(S) upstream endpoint. Redirects disabled. |
 | `headers` | map of strings | Extra upstream request headers. Empty by default. HTTP only. |
-| `sse` | boolean | Default `false` for Streamable HTTP. Set `true` for legacy SSE. |
-| `timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
-| `concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |
-| `callbacks` | boolean | Default `false`. Enable sampling and elicitation only for trusted services and compatible clients. |
+| `tunnel.timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
+| `tunnel.concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |
+| `tunnel.callbacks` | boolean | Default `false`. Enable sampling and elicitation only for trusted services and compatible clients. |
 
 At runtime zero timeout or concurrency selects the default. Omit these fields to use defaults. The Agent passes through only nonempty `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP` and `LANG` before applying `env`. A stdio service needs one discovery process plus a process per active client session. Concurrency 1 does not limit process count.
+
+### Reference an existing .mcp.json
+
+Use [agent-include.yaml](../examples/agent-include.yaml) alongside [the sample .mcp.json](../examples/.mcp.json). Run the Agent from the directory containing the executable for the relative demo command. Only `demo` is selected, so `UPSTREAM_TOKEN` is unnecessary. The following complete Agent file assumes the JSON file is beside it.
+
+```yaml
+name: home
+relay: http://127.0.0.1:3000
+token: ${DEVICE_KEY}
+include:
+  - path: ./.mcp.json
+    only: ["demo"]
+```
+
+| Include field | Behavior |
+| --- | --- |
+| `path` | Required. Absolute, relative to the Agent config directory, or starting with `~/`. Supports `${VAR}`. |
+| `only` | Required nonempty list of original names. A missing named entry fails validation. Explicit `["*"]` includes future services too. |
+| `exclude` | Optional exact original names to skip after selection. |
+| `prefix` | Optional literal prefix added last. For `work-` and `demo`, authorize `home/work-demo/hello` and connect at `/mcp/home/work-demo`. |
+
+Repeat the object for more files. Duplicate final IDs fail validation. The file must be JSON with a top-level `mcpServers` object. Only selected entries are validated against the fields above. Unsupported client-specific fields on selected entries fail validation. Imports are not recursive. Relative commands and `cwd` use the Agent process working directory.
+
+**Only reference trusted files.** A selected stdio entry can run commands as the Agent user. Relay permissions control client access, not process startup. The Agent polls all files every three seconds. Effective changes restart its services. An invalid or missing file keeps the last working configuration active. To remove a service, update the selection and grants explicitly.
 
 ## CLI
 

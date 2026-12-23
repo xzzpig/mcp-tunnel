@@ -6,7 +6,7 @@
 
 ## 文件格式与密钥
 
-每个进程使用一份配置。文件为单个 YAML 文档或 JSON 对象，字段名使用小写。未知字段、重复的 YAML 键和多文档会导致校验失败。[JSON Schema](../examples/config.schema.json) 用于编辑器提示，部署前请用实际程序校验。
+每个进程使用一份配置。文件为单个 YAML 文档或 JSON 对象，字段名区分大小写。未知字段、重复的 YAML 键和多文档会导致校验失败。[JSON Schema](../examples/config.schema.json) 用于编辑器提示，部署前请用实际程序校验。
 
 每把密钥单独运行一次 `./mcp-tunnel key`，输出 64 位随机十六进制字符串。Relay 的管理、设备和客户端密钥各自至少 32 字节，不能重复。配置文件和生成器下载内容均需保密。
 
@@ -56,7 +56,7 @@ aliases:
 | `aliases.<device/service/tool>` | 字符串 | 可选。使用精确路径，在添加命名空间前替换原始工具名。 |
 | `oidc` | 对象 | 可选。外部 JWT 验证见 [OIDC](#oidc)。 |
 
-设备、客户端、分组和服务 ID 区分大小写，长度 1 至 48，仅支持 ASCII 字母、数字、点和短横线，首字符必须为字母或数字。设备名 `groups` 已保留。同一设备名只运行一个 Agent。
+设备、客户端、分组和服务 ID 区分大小写，长度 1 至 48，仅支持 ASCII 字母、数字、点和短横线，首字符必须为字母或数字。服务 ID 从第二个字符起也可用下划线。设备名 `groups` 已保留。同一设备名只运行一个 Agent。
 
 ## 权限与路由
 
@@ -108,23 +108,28 @@ oidc:
 name: home
 relay: https://mcp.example.org
 token: ${DEVICE_KEY}
-servers:
+mcpServers:
   demo:
-    command: ["./mcp-tunnel", "demo"]
-    dir: "."
+    type: stdio
+    command: "./mcp-tunnel"
+    args: ["demo"]
+    cwd: "."
     env:
       LANG: "C.UTF-8"
-    timeout: 30s
-    concurrency: 2
+    tunnel:
+      timeout: 30s
+      concurrency: 2
   desktop:
+    type: http
     url: http://127.0.0.1:8000/mcp
     headers:
       Authorization: "Bearer ${UPSTREAM_TOKEN}"
-    concurrency: 1
-    callbacks: false
+    tunnel:
+      concurrency: 1
+      callbacks: false
   legacy:
+    type: sse
     url: http://127.0.0.1:9000/sse
-    sse: true
 ```
 
 | 字段 | 类型 | 必填条件与行为 |
@@ -132,27 +137,53 @@ servers:
 | `name` | 字符串 | 必填，对应 Relay 的 `agents` 中的设备 ID。 |
 | `relay` | 字符串 | 必填，网关根地址不带 `/ws` 或 `/mcp`。Agent 自动追加 `/ws/<name>`。 |
 | `token` | 字符串 | 必填，设备密钥至少 32 字节。 |
-| `servers` | 映射 | 服务 ID 到服务配置的映射。没有服务时写 `{}`。 |
+| `mcpServers` | 映射 | 内联服务定义。空目录写 `{}`。 |
+| `include` | 数组 | 外部配置引用。与 `mcpServers` 至少提供一项，也可同时使用。 |
 
 Relay 和 OIDC 地址要求 HTTPS，仅 `localhost`、`127.0.0.1` 和 `[::1]` 可以使用 HTTP。地址不能内嵌账号密码，建议使用不带查询参数和片段的根地址。
 
-### `servers.<id>` 服务字段
+### `mcpServers.<id>` 服务字段
 
 每个服务必须在 `command` 和 `url` 中二选一。
 
 | 字段 | 类型 | 默认值与限制 |
 | --- | --- | --- |
-| `command` | 字符串数组 | stdio 可执行文件和逐项参数，不自动调用 shell。建议使用绝对路径。 |
-| `dir` | 字符串 | stdio 工作目录，默认继承 Agent 的工作目录。 |
+| `type` | 字符串 | `stdio`、`http` 或 `sse`。省略时有命令推断为 stdio，有 URL 推断为 Streamable HTTP。 |
+| `command` | 字符串 | 只写可执行文件，建议使用绝对路径。 |
+| `args` | 字符串数组 | 参数逐项填写，默认 `[]`，不自动调用 shell。 |
+| `cwd` | 字符串 | stdio 工作目录，默认继承 Agent 的工作目录。 |
 | `env` | 字符串映射 | stdio 子进程附加环境变量，默认空。 |
 | `url` | 字符串 | 上游 HTTP(S) 完整端点，不跟随重定向。 |
 | `headers` | 字符串映射 | 附加上游请求头，默认空，仅 HTTP 服务可用。 |
-| `sse` | 布尔值 | 默认 `false` 使用 Streamable HTTP。旧版 SSE 设为 `true`。 |
-| `timeout` | 时长 | 默认 `2m`，含排队时间。使用 Go 时长格式，如 `500ms`、`30s`、`1m30s`，不允许负值。 |
-| `concurrency` | 整数 | 每个服务默认 `8`，可设 1 至 4096。需要串行时设为 `1`。 |
-| `callbacks` | 布尔值 | 默认 `false`，仅为可信服务和支持采样、交互询问的客户端启用。 |
+| `tunnel.timeout` | 时长 | 默认 `2m`，含排队时间。使用 Go 时长格式，如 `500ms`、`30s`、`1m30s`，不允许负值。 |
+| `tunnel.concurrency` | 整数 | 每个服务默认 `8`，可设 1 至 4096。需要串行时设为 `1`。 |
+| `tunnel.callbacks` | 布尔值 | 默认 `false`，仅为可信服务和支持采样、交互询问的客户端启用。 |
 
 运行时超时时长或并发为零会使用默认值，建议直接省略。Agent 只继承非空的 `PATH`、`HOME`、`USERPROFILE`、`SystemRoot`、`TEMP`、`TMP` 和 `LANG`，再应用 `env`。stdio 服务需要一个发现进程，每个活跃客户端会话另起一个进程。并发设为 1 也不会限制进程数量。
+
+### 引用已有 .mcp.json
+
+将 [agent-include.yaml](../examples/agent-include.yaml) 和 [示例 .mcp.json](../examples/.mcp.json) 放在同一目录。示例命令使用相对路径，请从程序所在目录启动 Agent。只选中了 `demo`，无需配置 `UPSTREAM_TOKEN`。下面是完整的 Agent 配置。
+
+```yaml
+name: home
+relay: http://127.0.0.1:3000
+token: ${DEVICE_KEY}
+include:
+  - path: ./.mcp.json
+    only: ["demo"]
+```
+
+| 引用字段 | 行为 |
+| --- | --- |
+| `path` | 必填。支持绝对路径、相对 Agent 配置目录的路径、`~/` 和 `${VAR}`。 |
+| `only` | 必填且非空，按原始服务名选择。指定的服务不存在时校验失败。显式写 `["*"]` 也会引入未来新增的服务。 |
+| `exclude` | 可选，选择后按原名精确排除。 |
+| `prefix` | 可选，最后直接拼接前缀。例如 `work-` 和 `demo` 对应授权 `home/work-demo/hello`，入口为 `/mcp/home/work-demo`。 |
+
+引用多个文件时重复添加对象。最终服务 ID 重名会拒绝加载。文件必须是顶层包含 `mcpServers` 的 JSON。只校验选中的服务，选中项包含不支持的客户端专有字段时会报错。引用不会递归展开。相对命令和 `cwd` 以 Agent 进程工作目录为基准。
+
+**只引用可信文件。** 选中的 stdio 服务可以使用 Agent 账号执行命令，Relay 授权只控制客户端访问。Agent 每 3 秒检查全部文件，有效配置变化后重启本机服务。文件缺失或无效时继续使用上次有效配置。下线服务请主动调整选择列表和授权。
 
 ## CLI
 

@@ -60,7 +60,7 @@ go build -o mcp-tunnel .
 
 单副本 Relay 放在 HTTPS 入口后，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。管理台、管理 API 和指标仅对私网开放。
 
-1. 在管理台点击「本地生成配置」，输入网关地址、设备、内网 HTTP MCP 地址和工具名。浏览器在本地生成两份可编辑的 YAML，含三把新密钥。请安全保存下载文件，已有配置请手动合并。
+1. 在管理台点击「本地生成配置」，输入网关地址、设备、服务和工具名，选择 HTTP、SSE、stdio 或引用已有 `.mcp.json`。浏览器在本地生成两份可编辑的 YAML，含三把新密钥。请安全保存下载文件，已有配置请手动合并。
 2. 把 `relay.yaml` 以只读方式挂载给 Relay，将 `agent.yaml` 交给内网设备。也可用 `mcp-tunnel key` 分别生成密钥，参考 [Relay](../examples/relay.yaml) 与 [Agent](../examples/agent.yaml) 示例配置。两端设备名和设备密钥必须一致，MCP 客户端仅使用自己的 token。
 3. 在内网设备上执行以下命令。
 
@@ -73,4 +73,4 @@ go build -o mcp-tunnel .
 
 ![浏览器本地配置生成器](images/generator.png)
 
-生成器适合已有 HTTP MCP 服务的场景。接入 stdio 时请参考 [Agent 示例](../examples/agent.yaml)。生成的 Relay 配置监听所有网卡，请先限制访问范围。
+引用文件时，填写 Agent 主机上的路径和原始服务名。生成器会写入 `only` 列表，并自动为 Relay 授权加上服务前缀，不会上传文件。详见[配置参考](configuration.zh-CN.md#agent)。生成的 Relay 监听所有网卡，启动前请限制访问范围。

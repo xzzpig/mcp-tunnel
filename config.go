@@ -32,7 +32,9 @@ type Config struct {
 		Users                    map[string][]string
 	}
 	Name, Relay, Token string
-	Servers            map[string]Service
+	MCPServers         map[string]serverConfig `yaml:"mcpServers" json:"-"`
+	Include            []includeConfig         `json:"-"`
+	Servers            map[string]Service      `yaml:"-"`
 }
 type Client struct {
 	Token string
@@ -49,6 +51,7 @@ type Service struct {
 }
 
 var idRE = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$")
+var serviceRE = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$")
 var nameRE = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,128}$")
 var variable = regexp.MustCompile("[$][{]([A-Za-z_][A-Za-z0-9_]*)[}]")
 
@@ -67,7 +70,7 @@ func rules(rs []string) error {
 			return errors.New("expected device/service/tool rule")
 		}
 		for i, n := range p {
-			if n != "*" && !(i < 2 && idRE.MatchString(n) || i == 2 && (nameRE.MatchString(n) || n == "@resources" || n == "@prompts")) {
+			if n != "*" && !(i == 0 && idRE.MatchString(n) || i == 1 && serviceRE.MatchString(n) || i == 2 && (nameRE.MatchString(n) || n == "@resources" || n == "@prompts")) {
 				return errors.New("invalid rule segment")
 			}
 		}
@@ -97,6 +100,9 @@ func load(path, mode string) (Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+		if mode == "agent" {
+			return c, errors.New("invalid Agent config or unknown field: use mcpServers or include, with a string command and separate args")
+		}
 		return c, errors.New("invalid YAML or unknown field")
 	}
 	expand := func(s string) string {
@@ -119,42 +125,16 @@ func load(path, mode string) (Config, error) {
 		if !idRE.MatchString(c.Name) || c.Name == "groups" || !endpoint(c.Relay) || len(c.Token) < 32 {
 			return c, errors.New("invalid name, relay URL or device token")
 		}
-		for n, v := range c.Servers {
-			v.URL = expand(v.URL)
-			v.Dir = expand(v.Dir)
-			for i, x := range v.Command {
-				v.Command[i] = expand(x)
-			}
-			if len(v.Command) > 0 && (v.Command[0] == "" || v.SSE || len(v.Headers) > 0) {
-				return c, errors.New("invalid stdio service")
-			}
-			if !idRE.MatchString(n) || (v.URL == "") == (len(v.Command) == 0) || v.Timeout < 0 || v.Concurrency < 0 || v.Concurrency > 4096 {
-				return c, fmt.Errorf("invalid service %s", n)
-			}
-			if v.URL != "" {
-				u, err := url.Parse(v.URL)
-				if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
-					return c, errors.New("invalid upstream URL")
-				}
-			}
-			if v.Timeout == 0 {
-				v.Timeout = 2 * time.Minute
-			}
-			if v.Concurrency == 0 {
-				v.Concurrency = 8
-			}
-			for k, x := range v.Headers {
-				v.Headers[k] = expand(x)
-			}
-			for k, x := range v.Env {
-				v.Env[k] = expand(x)
-			}
-			c.Servers[n] = v
+		if err := c.loadServers(path, expand); err != nil {
+			return c, err
 		}
 		return c, e
 	}
 	if mode != "relay" {
 		return c, errors.New("expected relay or agent")
+	}
+	if c.Include != nil || c.MCPServers != nil {
+		return c, errors.New("mcpServers and include are Agent settings")
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:3000"

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=./config.schema.json
+name: home
+relay: http://127.0.0.1:3000
+token: ${DEVICE_KEY}
+include:
+  - path: ./.mcp.json
+    only: ["demo"]

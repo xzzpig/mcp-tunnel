@@ -95,7 +95,7 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	r.mu.Unlock()
 	r.notify()
 	p.run(func(ctx context.Context, f Frame) (any, error) {
-		if !idRE.MatchString(f.Service) {
+		if !serviceRE.MatchString(f.Service) {
 			return nil, errors.New("invalid service")
 		}
 		if f.Kind == "catalog" {
@@ -179,7 +179,7 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	d, s := q.PathValue("device"), q.PathValue("service")
-	if d != "" && !idRE.MatchString(d) || s != "" && !idRE.MatchString(s) {
+	if d != "" && !idRE.MatchString(d) || s != "" && !serviceRE.MatchString(s) {
 		w.WriteHeader(404)
 		return
 	}

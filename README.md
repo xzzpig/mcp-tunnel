@@ -10,7 +10,7 @@ English · [简体中文](README.zh-CN.md)
 
 Connect MCP clients to tools, resources and prompts on private networks. The Agent opens an outbound WebSocket to your Relay. Clients use Streamable HTTP over HTTPS without installing tunnel software.
 
-One Go binary runs either role. The Relay supports a read-only filesystem and needs no database. The Agent connects to stdio, Streamable HTTP and legacy SSE servers.
+One Go binary runs either role. The Relay supports a read-only filesystem and needs no database. The Agent connects to stdio, Streamable HTTP and legacy SSE servers. Define `mcpServers` inline or [select services from an existing `.mcp.json`](docs/configuration.md#agent).
 
 [Quick start](docs/quickstart.md) · [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Operations & API](docs/operations.md)
 

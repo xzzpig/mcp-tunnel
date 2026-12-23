@@ -7,6 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#172d3b;font:14px/1.6 system-ui,sans-serif}header{background:#112c3a;color:#fff;padding:17px 5vw;display:flex;align-items:center;gap:12px}header b{font-size:18px;letter-spacing:.03em}svg{width:33px;color:#61debd}.tag{font:12px monospace;color:#86e2ce}main{max-width:1150px;margin:32px auto;padding:0 22px}h1,h2,p{margin:0 0 14px}h1{font-size:26px}h2{font-size:17px}small,.hint{color:#587180}button,input,textarea{font:inherit;border-radius:7px;border:1px solid #c7d4da;padding:8px 13px;background:white;color:inherit;max-width:100%}button{cursor:pointer;white-space:nowrap;font-weight:550}button:hover{background:#e5f1f0}.primary,nav button.on{background:#006d60;color:white;border-color:#006d60}.push{margin-left:auto}.panel,article,dialog{background:white;padding:21px;border-radius:12px;border:1px solid #dae4ea;margin-bottom:16px}#login{max-width:420px;margin:14vh auto;padding:32px}#login input,#login button,dialog input,textarea{width:100%;margin:6px 0 14px}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article b{font-size:29px;display:block;font-variant-numeric:tabular-nums}.row,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row h2{margin:0}nav{margin:8px 0 18px}nav button{border-color:transparent;background:none}.pill{color:#087665;background:#def6ed;padding:3px 9px;border-radius:6px}.off{color:#945320;background:#fff0dd}.danger,#error{color:#a43731}.item{border-top:1px solid #e1e9ed;margin-top:15px;padding-top:15px;overflow-wrap:anywhere}.item button{font-size:13px;padding:5px 10px}code,pre{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}pre{background:#f2f6f7;padding:12px}dialog{width:min(470px,92vw);margin:auto;color:inherit}dialog::backdrop{background:#102a3c80}summary{cursor:pointer}#error{margin:12px 0}#stamp{color:#b4c9d6}button:disabled{opacity:.5} [hidden]{display:none!important}
 @media(max-width:650px){#stats{grid-template-columns:1fr 1fr;gap:8px}main{padding:0 12px}article{margin:0;padding:14px}nav{gap:1px}#stamp{display:none}.panel{padding:15px}header{padding:14px}}
 #generate{margin-top:16px}#builder{width:min(720px,95vw)}#builder textarea{font:13px/1.6 monospace;width:100%}#builder label{flex:1;min-width:140px}#builder .row{flex-wrap:wrap}
+#builder select{display:block;width:100%;font:inherit;padding:9px;border:1px solid #b9cbd4;border-radius:7px;background:white}#builder [hidden]{display:none}#builder label{margin:6px 0}
 </style>
 <header><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 30V16a14 14 0 0 1 28 0v14M11 30V16a7 7 0 0 1 14 0v14M18 23v7"/></svg><b>MCP Tunnel</b><span class="tag">1.0.0-rc.1</span><span id="stamp" class="push"></span><button id="logout" hidden style="color:#172d3b">退出</button></header>
 <main>
@@ -28,7 +29,18 @@
 <label>设备<input required id="device" value="home"></label>
 <label>服务<input required id="service" value="demo"></label>
 <label>客户端<input required id="client" value="assistant"></label></div>
-<label>内网 MCP 地址<input required type="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
+<label>接入方式<select id="transport">
+<option value="http">Streamable HTTP</option><option value="sse">SSE</option>
+<option value="stdio">stdio · 本地命令</option><option value="include">引用 .mcp.json</option>
+</select></label>
+<div id="stdioFields" hidden>
+<label>可执行文件<input id="command" value="./mcp-tunnel"></label>
+<label>参数（JSON 字符串数组）<input id="args" value='["demo"]'></label></div>
+<div id="includeFields" hidden>
+<label>Agent 上的文件路径<input id="includePath" value="./.mcp.json"></label>
+<label>服务名前缀（可选）<input id="prefix" placeholder="work-"></label>
+<small>“服务”填写文件中的原名。仅导入该项。请只引用可信文件，stdio 可执行本地命令。</small></div>
+<label id="httpFields">内网 MCP 地址<input required type="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
 <label>允许的工具名（逗号分隔）<input required id="tools" value="hello"></label>
 <button class="primary">生成两份 YAML</button>
 </form>
@@ -143,7 +155,17 @@ $('reload').onclick=async()=>{if(confirm('重载可能断开密钥或权限有�
 const files=$('files')
 $('generate').onclick=()=>$('builder').showModal()
 $('close').onclick=()=>$('builder').close()
-$('builder').onclose=()=>{files.replaceChildren();files.hidden=true;$('draft').reset()}
+function transportFields(){
+ const mode=$('transport').value
+ for(const [group,on] of [['stdio',mode==='stdio'],['include',mode==='include'],['http',mode==='http'||mode==='sse']]){
+ const section=$(group+'Fields')
+ section.hidden=!on
+ for(const input of section.querySelectorAll('input'))input.disabled=!on
+ }
+}
+$('transport').onchange=transportFields
+transportFields()
+$('builder').onclose=()=>{files.replaceChildren();files.hidden=true;$('draft').reset();transportFields()}
 function showFile(role,yaml){
  const bar=el(files,'div','','row')
  el(bar,'h3',role+'.yaml')
@@ -167,13 +189,36 @@ function showFile(role,yaml){
 $('draft').onsubmit=e=>{
  e.preventDefault()
  const [d,s,c,relay,url]=['device','service','client','relayURL','upstream'].map(id=>$(id).value.trim())
+ const mode=$('transport').value
+ const exposed=(mode==='include'?$('prefix').value.trim():'')+s
  const tools=$('tools').value.split(',').map(x=>x.trim())
- if(d==='groups'||![d,s,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))return alert('请检查设备、服务和客户端名称')
+ if(d==='groups'||!s||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(exposed)||![d,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))return alert('请检查设备、服务和客户端名称')
  if(!tools.every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))return alert('请检查工具名称')
+ const includeOrCommand=mode==='stdio'||mode==='include'
  const base=new URL(relay)
- if(base.username||base.password||base.search||base.hash||!(base.protocol==='https:'||base.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(base.hostname))||!/^https?:\/\//.test(url))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
+ if(base.username||base.password||base.search||base.hash||!(base.protocol==='https:'||base.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(base.hostname))||(!includeOrCommand&&!/^https?:\/\//.test(url)))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
  const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
  const deviceKey=key(),q=JSON.stringify
+ let settings
+ if(mode==='include'){
+ const path=$('includePath').value.trim(),prefix=$('prefix').value.trim()
+ if(!path)return alert('请填写 .mcp.json 路径')
+ settings=`include:
+  - path: ${q(path)}
+    only: ${q([s])}${prefix?'\n    prefix: '+q(prefix):''}`
+ }else{
+ let def={type:mode,url}
+ if(mode==='stdio'){
+ const command=$('command').value.trim()
+ let args
+ try{args=JSON.parse($('args').value.trim()||'[]')}catch{return alert('参数应为 JSON 数组')}
+ if(!command||!Array.isArray(args)||args.some(x=>typeof x!=='string'))return alert('请检查命令和参数')
+ def={type:mode,command,args}
+ }
+ settings=`mcpServers:
+  ${q(s)}:
+${Object.entries(def).map(([k,v])=>'    '+k+': '+q(v)).join('\n')}`
+ }
  files.replaceChildren()
  files.hidden=false
  showFile('relay',`listen: "0.0.0.0:3000"
@@ -183,14 +228,12 @@ agents:
 clients:
   ${q(c)}:
     token: ${q(key())}
-    allow: ${q(tools.map(t=>[d,s,t].join('/')))}
+    allow: ${q(tools.map(t=>[d,exposed,t].join('/')))}
 `)
  showFile('agent',`name: ${q(d)}
 relay: ${q(relay)}
 token: ${q(deviceKey)}
-servers:
-  ${q(s)}:
-    url: ${q(url)}
+${settings}
 `)
  files.scrollIntoView({block:'start'})
 }

@@ -60,7 +60,7 @@ Rules use `device/service/originalTool`. A single `*` matches a whole segment. T
 
 Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. Keep the console, management API and metrics private.
 
-1. Select **本地生成配置** in the console. Enter the gateway URL, device, internal HTTP MCP endpoint and tool names. The browser generates two editable YAML files locally with three fresh keys. Protect the downloads and merge changes manually for existing installations.
+1. Select **本地生成配置** in the console. Enter the gateway URL, device, service and tool names. Choose HTTP, SSE, stdio or a reference to an existing `.mcp.json`. The browser generates two editable YAML files locally with three fresh keys. Protect the downloads and merge changes manually for existing installations.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
 3. On the private device run the following commands.
 
@@ -73,4 +73,4 @@ Manage devices, clients, grants and groups in the file. Both roles poll every th
 
 ![Local configuration generator](images/generator.png)
 
-The generator expects an existing HTTP MCP server. For stdio, use the [Agent example](../examples/agent.yaml). The generated Relay listens on all interfaces. Restrict access before starting it.
+For references, enter the path on the Agent machine and the original service name. The generator writes an explicit `only` list and applies the prefix to Relay grants. It does not upload the file. [See the configuration reference](configuration.md#agent). Restrict access before starting the generated Relay on all interfaces.

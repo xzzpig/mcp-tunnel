@@ -10,7 +10,7 @@
 
 让外网 MCP 客户端访问内网的工具、资源和提示词。内网 Agent 主动建立到自托管 Relay 的 WebSocket 连接，客户端通过 HTTPS 使用标准 Streamable HTTP。内网无需开放入站端口。
 
-同一个 Go 二进制文件可运行任一角色。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。
+同一个 Go 二进制文件可运行任一角色。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。 可直接配置 `mcpServers`，也可[从现有 `.mcp.json` 选择服务](docs/configuration.zh-CN.md#agent)。
 
 [快速开始](docs/quickstart.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [运维与 API](docs/operations.md)
 
