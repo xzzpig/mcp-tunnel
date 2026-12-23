@@ -21,10 +21,11 @@ import (
 )
 
 type device struct {
-	controls chan struct{}
-	link     *Peer
-	catalogs map[string]*Catalog
-	since    time.Time
+	catalogReady bool
+	controls     chan struct{}
+	link         *Peer
+	catalogs     map[string]*Catalog
+	since        time.Time
 }
 type logEntry struct {
 	At                         time.Time
@@ -98,6 +99,12 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	r.mu.Unlock()
 	r.notify()
 	p.run(func(ctx context.Context, f Frame) (any, error) {
+		if f.Kind == "catalog-ready" {
+			r.mu.Lock()
+			d.catalogReady = true
+			r.mu.Unlock()
+			return nil, nil
+		}
 		if !serviceRE.MatchString(f.Service) {
 			return nil, errors.New("invalid service")
 		}

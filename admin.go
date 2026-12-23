@@ -135,7 +135,7 @@ func (r *Relay) dashboard() map[string]any {
 	for n := range r.cfg.Agents {
 		agents[n] = map[string]any{"online": false}
 		if d := r.devices[n]; d != nil {
-			agents[n] = map[string]any{"online": true, "since": d.since, "services": maps.Clone(d.catalogs)}
+			agents[n] = map[string]any{"online": true, "syncing": !d.catalogReady, "since": d.since, "services": maps.Clone(d.catalogs)}
 		}
 	}
 	for n, c := range r.cfg.Clients {
@@ -235,6 +235,11 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 	if d == nil {
 		r.mu.Unlock()
 		http.Error(w, "offline", 400)
+		return
+	}
+	if service == "" && !d.catalogReady {
+		r.mu.Unlock()
+		http.Error(w, "agent catalog still syncing", http.StatusConflict)
 		return
 	}
 	if service != "" && d.catalogs[service] == nil {

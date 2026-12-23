@@ -43,18 +43,26 @@ def check_generator(page, binary, directory):
 
 def check_control(page):
     calls = []
+    syncing = True
 
     def respond(route):
         path = route.request.url.split("/api", 1)[1]
         if not path:
-            route.fulfill(json={"agents": {"home": {"online": True}}, "calls": 0,
+            route.fulfill(json={"agents": {"home": {"online": True, "syncing": syncing}}, "calls": 0,
                                 "inflight": 0, "failed": 0})
             return
         calls.append(path)
         if path == "/agents/home/restart":
-            states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent"}
+            states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent",
+                      "e": "rejected", "f": "rejected"}
             route.fulfill(status=502, json={"success": False, "action": "restart",
                           "results": {k: {"status": v} for k, v in states.items()}})
+        elif path.endswith("/d/restart"):
+            route.abort()
+        elif path.endswith("/e/restart"):
+            route.fulfill(status=502, body="Bad Gateway")
+        elif path.endswith("/f/restart"):
+            route.fulfill(json={"action": "restart", "results": {}})
         else:
             route.fulfill(json={"success": True, "action": "restart",
                                 "results": {"b": {"status": "accepted"}}})
@@ -63,6 +71,10 @@ def check_control(page):
     page.on("dialog", lambda dialog: dialog.accept())
     page.fill("#key", "local-test")
     page.click("#login button")
+    page.get_by_text("正在同步", exact=True).wait_for()
+    assert page.get_by_text("重启全部", exact=True).count() == 0
+    syncing = False
+    page.click("#refresh")
     page.get_by_text("重启全部", exact=True).click()
     rows = page.locator("#commands .item")
     rows.nth(3).wait_for()
@@ -71,7 +83,14 @@ def check_control(page):
         assert rows.nth(i).locator("button").count() == int(i in (1, 3))
     rows.nth(1).locator("button").click()
     page.locator("#commands .item", has_text="home/b").get_by_text("已入队").wait_for()
-    assert calls == ["/agents/home/restart", "/agents/home/servers/b/restart"]
+    for service in "def":
+        row = page.locator("#commands .item", has_text="home/" + service)
+        row.locator("button").click()
+        row.get_by_text("结果未知", exact=False).wait_for()
+        assert row.locator("button").count() == 0
+    assert calls == ["/agents/home/restart"] + [
+        f"/agents/home/servers/{name}/restart" for name in "bdef"
+    ]
 
 
 if __name__ == "__main__":

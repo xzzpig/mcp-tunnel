@@ -579,6 +579,9 @@ func runAgent(ctx context.Context, c Config) {
 			for _, w := range a.services {
 				w.replay()
 			}
+			// The Relay processes catalog frames in wire order. Only this
+			// connection's completed replay can enable batch operations.
+			p.send(Frame{Kind: "catalog-ready"})
 			go func() {
 				for _, w := range a.services {
 					w.checkSubscriptions(p)

@@ -90,10 +90,21 @@ function control(parent,label,action,name,service=''){
  if(!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
  trigger.disabled=true
  const box=$('commands')
+ const retry=box.contains(parent)
+ const labels={accepted:'已入队',rejected:'已拒绝',unknown:'结果未知，请先检查服务状态',not_sent:'未发送'}
+ let pending
+ if(retry){
+ parent.replaceChildren()
+ el(parent,'code',name+'/'+service)
+ pending=el(parent,'span','处理中')
+ }
  try{
  const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
- const labels={accepted:'已入队',rejected:'已拒绝',unknown:'结果未知，请先检查服务状态',not_sent:'未发送'}
- if(!box.contains(parent)){
+ if(result?.action!==action||!result.results||!Object.keys(result.results).length||
+    (service&&!Object.hasOwn(result.results,service))||
+    Object.values(result.results).some(item=>!Object.hasOwn(labels,item?.status)))throw Error('未收到有效操作结果，请先检查服务状态')
+ if(retry&&!box.contains(parent))return
+ if(!retry){
  box.replaceChildren()
  el(box,'strong',name+' · '+label)
  button(box,'关闭',()=>{box.hidden=true})
@@ -108,7 +119,11 @@ function control(parent,label,action,name,service=''){
  }
  await new Promise(resolve=>setTimeout(resolve,500))
  await refresh()
- }catch(e){fail(e);trigger.disabled=false}
+ }catch(e){
+ if(retry)pending.textContent=labels.unknown
+ else trigger.disabled=false
+ fail(e)
+ }
  })
 }
 function render(){
@@ -128,10 +143,10 @@ function render(){
  if(tab===0){
  const row=el(body,'div','','item row')
  el(row,'strong',name)
- el(row,'span',a.online?'在线':'离线',a.online?'pill':'pill off')
+ el(row,'span',a.syncing?'正在同步':a.online?'在线':'离线',a.online?'pill':'pill off')
  if(a.online)el(row,'small','连接于 '+new Date(a.since).toLocaleString())
  el(row,'span','','push')
- if(a.online)control(row,'重启全部','restart',name)
+ if(a.online&&!a.syncing)control(row,'重启全部','restart',name)
 
  }
  for(const [s,c] of Object.entries(a.services||{})){

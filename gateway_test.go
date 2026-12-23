@@ -81,7 +81,7 @@ func (f fixture) start(t *testing.T, svc Service) {
 		f.r.mu.Lock()
 		defer f.r.mu.Unlock()
 		d := f.r.devices["home"]
-		return d != nil && d.catalogs["demo"] != nil && d.catalogs["demo"].Status == "online"
+		return d != nil && d.catalogReady && d.catalogs["demo"] != nil && d.catalogs["demo"].Status == "online"
 	})
 }
 
@@ -148,7 +148,10 @@ func TestGateway(t *testing.T) {
 	f.r.mu.Unlock()
 	waitFor(t, func() bool {
 		l, e := cs.ListTools(ctx, nil)
-		return e == nil && f.r.joins.Load() >= 2 && len(l.Tools) == 3
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return e == nil && f.r.joins.Load() >= 2 && len(l.Tools) == 3 && d != nil && d.catalogReady
 	})
 	if id != call(cs, "session") {
 		t.Fatal("upstream restarted after tunnel disconnect")

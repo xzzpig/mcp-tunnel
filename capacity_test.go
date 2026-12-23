@@ -84,15 +84,45 @@ func TestBatchControlResults(t *testing.T) {
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
 	must(t, err)
 	defer conn.CloseNow()
-	for _, n := range []string{"c", "a", "b"} {
+	// A reconnect must not inherit readiness from the previous socket.
+	must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog-ready"}))
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return d != nil && d.catalogReady
+	})
+	old := conn
+	conn, _, err = websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
+	must(t, err)
+	defer conn.CloseNow()
+	old.CloseNow()
+	must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog", Service: "c", Data: encode(Catalog{Status: "online"})}))
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return d != nil && d.catalogs["c"] != nil && !d.catalogReady
+	})
+	partial, err := http.NewRequestWithContext(ctx, "POST", f.url+"/api/agents/home/restart", nil)
+	must(t, err)
+	partial.Header.Set("Authorization", "Bearer "+f.admin)
+	resPartial, err := http.DefaultClient.Do(partial)
+	must(t, err)
+	resPartial.Body.Close()
+	if resPartial.StatusCode != http.StatusConflict {
+		t.Fatal("partial replay accepted", resPartial.StatusCode)
+	}
+	for _, n := range []string{"a", "b"} {
 		must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog", Service: n, Data: encode(Catalog{Status: "online"})}))
 	}
+	must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog-ready"}))
 	var d *device
 	waitFor(t, func() bool {
 		f.r.mu.Lock()
 		defer f.r.mu.Unlock()
 		d = f.r.devices["home"]
-		return d != nil && len(d.catalogs) == 3
+		return d != nil && d.catalogReady && len(d.catalogs) == 3
 	})
 	req, err := http.NewRequestWithContext(ctx, "POST", f.url+"/api/agents/home/restart", nil)
 	must(t, err)
