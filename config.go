@@ -14,8 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -60,7 +62,17 @@ func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))
 func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 func endpoint(raw string) bool {
 	u, e := url.Parse(raw)
-	return e == nil && !strings.ContainsAny(raw, "?#") && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")))
+	if e != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 || strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "%") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return false
+		}
+	}
+	host := u.Hostname()
+	return u.Scheme == "https" || (u.Scheme == "http" && (host == "127.0.0.1" || strings.EqualFold(host, "localhost") || host == "::1"))
 }
 
 func rules(rs []string) error {

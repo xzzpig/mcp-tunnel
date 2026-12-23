@@ -24,9 +24,16 @@ def check_generator(page, binary, directory):
         page.click("#draft button")
         assert messages.pop() == "网关地址不能包含查询参数或片段"
         assert page.locator("#files").is_hidden()
+    for url in ("https:gateway.example.org", "https://example.org/a%ZZ",
+                "http://127.1", "https://example.org:", "https://example.org:65536",
+                "https://example.org:0", "https://example.org/a b", "https://@gateway.example.org"):
+        page.fill("#relayURL", url)
+        page.click("#draft button")
+        assert page.locator("#files").is_hidden(), url
     page.remove_listener("dialog", dismiss)
-    for suffix in ("", "/a%3Fb", "/a%23b"):
-        url = "https://gateway.example.org" + suffix
+    for url in ("https://gateway.example.org", "https://gateway.example.org/a%3Fb",
+                "https://gateway.example.org/a%23b", "http://LOCALHOST:3000",
+                "http://[::1]:3000"):
         page.fill("#relayURL", url)
         page.click("#draft button")
         fields = page.locator("#files textarea")
@@ -35,7 +42,7 @@ def check_generator(page, binary, directory):
             config = directory / (role + ".yaml")
             contents = fields.nth(i).input_value()
             if role == "agent":
-                assert json.dumps(url) in contents
+                assert json.dumps(url.replace("LOCALHOST", "localhost")) in contents
             config.write_text(contents, encoding="utf-8")
             subprocess.run([binary, "validate", "-mode", role, "-config", config], check=True)
     page.click("#close")

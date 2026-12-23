@@ -13,7 +13,12 @@ import (
 )
 
 func TestBaseURLs(t *testing.T) {
-	for _, raw := range []string{"https://example.org/path", "http://localhost:3000", "https://example.org/a%3Fb", "https://example.org/a%23b"} {
+	for _, raw := range []string{"https:gateway.example.org", "https://example.org/a%ZZ", "http://127.1", "https://example.org:", "https://example.org:65536", "https://example.org:0", "https://example.org/a b", "https://@gateway.example.org"} {
+		if endpoint(raw) {
+			t.Fatalf("accepted invalid URL %q", raw)
+		}
+	}
+	for _, raw := range []string{"https://example.org/path", "http://localhost:3000", "http://LOCALHOST:3000", "http://[::1]:3000", "https://example.org/a%3Fb", "https://example.org/a%23b"} {
 		if !endpoint(raw) {
 			t.Fatal(raw)
 		}
@@ -92,6 +97,62 @@ func TestReleaseFlags(t *testing.T) {
 		pre := strings.Contains(strings.Split(tag, "+")[0], "-")
 		if !strings.HasPrefix(string(out), "release\ncreate\n"+tag+"\n") || strings.Contains(string(out), "--prerelease") != pre || strings.Contains(string(out), "--latest=false") != pre {
 			t.Fatal(tag, string(out))
+		}
+	}
+}
+
+// Run the exact workflow transformation, without logging in or publishing.
+func TestImageReference(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash required")
+	}
+	data, err := os.ReadFile(".github/workflows/ci.yaml")
+	must(t, err)
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name, Run, ID string
+				With, Env     map[string]string
+			}
+		}
+	}
+	must(t, yaml.Unmarshal(data, &workflow))
+	var script, build, verify string
+	for _, step := range workflow.Jobs["publish"].Steps {
+		switch step.ID {
+		case "reference":
+			script = step.Run
+		case "image":
+			build = step.With["tags"]
+		}
+		if step.Name == "Verify the published image" {
+			verify = step.Env["IMAGE"]
+		}
+	}
+	if script == "" || build != "${{ steps.reference.outputs.image }}" || verify != build {
+		t.Fatal("publish and verification must share the generated image reference")
+	}
+	for _, tc := range []struct{ ref, tag string }{
+		{"dev", "dev"}, {"v1.0.0", "v1.0.0"}, {"v1.0.0-rc.1", "v1.0.0-rc.1"},
+		{"v1.0.0+build-42", "v1.0.0_build-42"}, {"v1.0.0-rc.1+build.3", "v1.0.0-rc.1_build.3"},
+		{"vbad/name", ""}, {strings.Repeat("v", 129), ""},
+	} {
+		file := filepath.Join(t.TempDir(), "output")
+		cmd := exec.Command(bash, "-eu", "-c", script)
+		cmd.Env = []string{"GITHUB_REF_NAME=" + tc.ref, "GITHUB_REPOSITORY=Xzzpig/mcp-tunnel", "GITHUB_OUTPUT=" + file}
+		err := cmd.Run()
+		if tc.tag == "" {
+			if err == nil {
+				t.Fatal("invalid tag accepted", tc.ref)
+			}
+			continue
+		}
+		must(t, err)
+		out, err := os.ReadFile(file)
+		must(t, err)
+		if string(out) != "image=ghcr.io/xzzpig/mcp-tunnel:"+tc.tag+"\n" {
+			t.Fatal(tc.ref, string(out))
 		}
 	}
 }
