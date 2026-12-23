@@ -63,11 +63,25 @@ function button(parent,label,fn,cls=''){
  b.onclick=fn
  return b
 }
-async function api(path='/api',body){
+const labels={accepted:'已入队',rejected:'已拒绝',unknown:'结果未知，请先检查服务状态',not_sent:'未发送'}
+function validReport(report,status,{action,service}){
+ const results=report?.results
+ if(report?.action!==action||typeof report.success!=='boolean'||
+    !results||typeof results!=='object'||Array.isArray(results))return false
+ const items=Object.entries(results)
+ if(!items.length||(service&&(items.length!==1||items[0][0]!==service)))return false
+ for(const [id,item] of items){
+ if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(id)||typeof item?.status!=='string'||
+    !Object.hasOwn(labels,item.status)||(item.error!==undefined&&typeof item.error!=='string'))return false
+ }
+ const accepted=items.every(([,item])=>item.status==='accepted')
+ return report.success===accepted&&status===(accepted?200:502)
+}
+async function api(path='/api',body,command){
  const res=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
- if(res.status===502&&res.headers.get('content-type')?.includes('application/json')){
+ if(command&&(res.ok||res.status===502)){
  const report=await res.json()
- if(report.results)return report
+ if(validReport(report,res.status,command))return report
  throw Error('未收到操作结果，请先检查服务状态')
  }
  if(!res.ok)throw Error(res.status===401?'管理密钥无效':await res.text()||'请求失败')
@@ -91,7 +105,6 @@ function control(parent,label,action,name,service=''){
  trigger.disabled=true
  const box=$('commands')
  const retry=box.contains(parent)
- const labels={accepted:'已入队',rejected:'已拒绝',unknown:'结果未知，请先检查服务状态',not_sent:'未发送'}
  let pending
  if(retry){
  parent.replaceChildren()
@@ -99,10 +112,7 @@ function control(parent,label,action,name,service=''){
  pending=el(parent,'span','处理中')
  }
  try{
- const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
- if(result?.action!==action||!result.results||!Object.keys(result.results).length||
-    (service&&!Object.hasOwn(result.results,service))||
-    Object.values(result.results).some(item=>!Object.hasOwn(labels,item?.status)))throw Error('未收到有效操作结果，请先检查服务状态')
+ const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{},{action,service})
  if(retry&&!box.contains(parent))return
  if(!retry){
  box.replaceChildren()

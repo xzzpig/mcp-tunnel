@@ -51,6 +51,16 @@ def check_generator(page, binary, directory):
 def check_control(page):
     calls = []
     syncing = True
+    # HTTP status, success flag and actual per-service states must agree.
+    invalid = {
+        "g": (200, True, {"g": "rejected"}),
+        "h": (502, False, {"h": "unknown", "extra": "not_sent"}),
+        "i": (200, False, {"i": "not_sent"}),
+        "j": (502, True, {"j": "accepted"}),
+        "k": (502, "false", {"k": "rejected"}),
+        "l": (502, False, {"l": "accepted"}),
+        "m": (502, False, {"other": "rejected"}),
+    }
 
     def respond(route):
         path = route.request.url.split("/api", 1)[1]
@@ -59,10 +69,16 @@ def check_control(page):
                                 "inflight": 0, "failed": 0})
             return
         calls.append(path)
+        target = path.split("/")[-2]
         if path == "/agents/home/restart":
             states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent",
                       "e": "rejected", "f": "rejected"}
+            states.update(dict.fromkeys(invalid, "rejected"))
             route.fulfill(status=502, json={"success": False, "action": "restart",
+                          "results": {k: {"status": v} for k, v in states.items()}})
+        elif target in invalid:
+            status, success, states = invalid[target]
+            route.fulfill(status=status, json={"success": success, "action": "restart",
                           "results": {k: {"status": v} for k, v in states.items()}})
         elif path.endswith("/d/restart"):
             route.abort()
@@ -90,13 +106,14 @@ def check_control(page):
         assert rows.nth(i).locator("button").count() == int(i in (1, 3))
     rows.nth(1).locator("button").click()
     page.locator("#commands .item", has_text="home/b").get_by_text("已入队").wait_for()
-    for service in "def":
+    for service in ["d", "e", "f", *invalid]:
         row = page.locator("#commands .item", has_text="home/" + service)
         row.locator("button").click()
         row.get_by_text("结果未知", exact=False).wait_for()
         assert row.locator("button").count() == 0
+        assert rows.count() == 6 + len(invalid)
     assert calls == ["/agents/home/restart"] + [
-        f"/agents/home/servers/{name}/restart" for name in "bdef"
+        f"/agents/home/servers/{name}/restart" for name in ["b", "d", "e", "f", *invalid]
     ]
 
 
