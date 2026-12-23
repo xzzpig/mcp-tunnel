@@ -145,3 +145,85 @@ func TestAgentReloadDuringSSEHandshake(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentReloadSubscriptions(t *testing.T) {
+	for _, change := range []string{"other-service", "remove-subscribed-service", "offline-reload"} {
+		t.Run(change, func(t *testing.T) {
+			f := setup(t)
+			server := mcp.NewServer(app, &mcp.ServerOptions{
+				SubscribeHandler:   func(context.Context, *mcp.SubscribeRequest) error { return nil },
+				UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil },
+			})
+			server.AddResource(&mcp.Resource{URI: "demo://news", Name: "news"}, nil)
+			up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+			defer up.Close()
+			path := filepath.Join(t.TempDir(), "agent.json")
+			services := map[string]any{"demo": map[string]any{"url": up.URL, "type": "http"}, "other": map[string]any{"url": up.URL, "type": "http"}}
+			token := f.device
+			write := func() {
+				data := encode(map[string]any{"relay": f.url, "name": "home", "token": token, "mcpServers": services})
+				must(t, os.WriteFile(path+".new", data, 0600))
+				must(t, os.Rename(path+".new", path))
+			}
+			write()
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- watchAgent(ctx, path, 25*time.Millisecond) }()
+			defer func() { cancel(); must(t, <-done) }()
+			ready := func(joins int64) {
+				waitFor(t, func() bool {
+					f.r.mu.Lock()
+					defer f.r.mu.Unlock()
+					d := f.r.devices["home"]
+					if f.r.joins.Load() < joins || d == nil || !d.catalogReady || len(d.catalogs) != len(services) {
+						return false
+					}
+					for name := range services {
+						if c := d.catalogs[name]; c == nil || c.Status != "online" {
+							return false
+						}
+					}
+					return true
+				})
+			}
+			ready(1)
+			const uri = "gateway://home/demo/demo://news"
+			other := f.client(t, "/home/demo")
+			must(t, other.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			must(t, other.Unsubscribe(ctx, &mcp.UnsubscribeParams{URI: uri}))
+			sub := f.client(t, "/home/demo")
+			must(t, sub.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			if change == "other-service" {
+				services["other"].(map[string]any)["tunnel"] = map[string]int{"concurrency": 2}
+			} else {
+				delete(services, "demo")
+			}
+			if change == "offline-reload" {
+				// An intermediate configuration cannot connect. No worker for demo
+				// remains to retry the notification after credentials recover.
+				token = secret()
+				write()
+				waitFor(t, func() bool {
+					f.r.mu.Lock()
+					defer f.r.mu.Unlock()
+					return f.r.devices["home"] == nil
+				})
+				token = f.device
+			}
+			write()
+			ready(2)
+			closed := make(chan struct{})
+			go func() { sub.Wait(); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(7 * time.Second):
+				t.Fatal("subscribed downstream survived Agent reload")
+			}
+			_, err := other.ListResources(ctx, nil)
+			must(t, err)
+			if change == "other-service" {
+				must(t, f.client(t, "/home/demo").Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			}
+		})
+	}
+}

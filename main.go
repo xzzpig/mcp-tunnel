@@ -103,10 +103,11 @@ func watchAgent(ctx context.Context, path string, interval time.Duration) error 
 	if e != nil {
 		return e
 	}
+	tunnel := new(agentTunnel)
 	for ctx.Err() == nil {
 		child, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		go func(c Config) { defer close(done); runAgent(child, c) }(c)
+		go func(t *agentTunnel, c Config) { defer close(done); t.run(child, c) }(tunnel, c)
 		tick := time.NewTicker(interval)
 	loop:
 		for {
@@ -120,6 +121,9 @@ func watchAgent(ctx context.Context, path string, interval time.Duration) error 
 					continue
 				}
 				if !bytes.Equal(encode(c), encode(next)) {
+					if c.tunnelURL() != next.tunnelURL() {
+						tunnel = new(agentTunnel)
+					}
 					c = next
 					break loop
 				}

@@ -65,7 +65,7 @@ func TestExactArguments(t *testing.T) {
 }
 
 func onlineWorker() *worker {
-	a := &Agent{services: map[string]*worker{}}
+	a := &Agent{agentTunnel: new(agentTunnel), services: map[string]*worker{}}
 	w := &worker{agent: a, name: "demo", sessions: map[string]*localSession{}, slots: make(chan struct{}, 1), cfg: Service{Timeout: time.Minute}}
 	a.services[w.name] = w
 	w.publish(&Catalog{Status: "online"})
@@ -246,12 +246,13 @@ func TestLossRetryAfterUnconfirmedWrite(t *testing.T) {
 	}))
 	defer drop.Close()
 	w := onlineWorker()
-	w.lostSubs = map[string]bool{"gone": true}
+	key := subscriptionKey{w.name, "gone"}
+	w.agent.lostSubs.Store(key, struct{}{})
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(drop.URL, "http"), nil)
 	must(t, err)
 	p := peer(ctx, conn)
 	go p.run(w.agent.handle)
-	w.reportLoss(p, "gone")
+	w.agent.reportLoss(p, key)
 	select {
 	case f := <-received:
 		if f.Kind != "subscription-lost" || f.Session != "gone" {
@@ -260,7 +261,7 @@ func TestLossRetryAfterUnconfirmedWrite(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if !w.lostSubs["gone"] {
+	if _, ok := w.agent.lostSubs.Load(key); !ok {
 		t.Fatal("forgot loss before acknowledgement")
 	}
 
@@ -271,14 +272,12 @@ func TestLossRetryAfterUnconfirmedWrite(t *testing.T) {
 	defer conn.CloseNow()
 	p = peer(ctx, conn)
 	go p.run(w.agent.handle)
-	w.checkSessions(p, true)
-	confirmed := func() bool { w.mu.Lock(); defer w.mu.Unlock(); return len(w.lostSubs) == 0 }
-	waitFor(t, confirmed)
+	w.agent.replayLosses(p)
+	waitFor(t, func() bool { _, ok := w.agent.lostSubs.Load(key); return !ok })
 
-	// Legacy Relays can confirm a missing binding via check-session/release.
-	w.mu.Lock()
-	w.lostSubs["legacy"] = true
-	w.mu.Unlock()
-	w.checkSessions(p, false)
-	waitFor(t, confirmed)
+	// A legacy release must still clear pending losses after service removal.
+	key = subscriptionKey{"removed", "legacy"}
+	w.agent.lostSubs.Store(key, struct{}{})
+	must(t, p.send(Frame{Kind: "check-session", Service: key.service, Session: key.id}))
+	waitFor(t, func() bool { _, ok := w.agent.lostSubs.Load(key); return !ok })
 }

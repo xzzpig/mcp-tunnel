@@ -4,9 +4,9 @@
 
 ## Reload · 热重载
 
-Both roles reopen the configured path every three seconds. Validate first and replace files atomically. Invalid updates keep the previous configuration. A valid Agent change restarts its workers. Relay also accepts SIGHUP on Unix or authenticated `POST /api/config/reload`. Device key changes disconnect those devices. Client credentials, grants and group changes invalidate affected sessions. Restart for listener or environment changes. The last 200 calls live in memory. Collect stderr externally for durable logs. Only the explicit `init` command creates demo files. Upstream programs can have their own storage needs.
+Both roles reopen the configured path every three seconds. Validate first and replace files atomically. Invalid updates keep the previous configuration. A valid Agent change restarts all its workers. For the same Relay URL and device name, the Agent carries pending subscription loss notifications across reloads, including for removed services. Clients with active subscriptions must reconnect and resubscribe. Ordinary client connections stay open, but upstream session state is reset. Relay also accepts SIGHUP on Unix or authenticated `POST /api/config/reload`. Device key changes disconnect those devices. Client credentials, grants and group changes invalidate affected sessions. Restart for listener or environment changes. The last 200 calls live in memory. Collect stderr externally for durable logs. Only the explicit `init` command creates demo files. Upstream programs can have their own storage needs.
 
-两端每 3 秒重新打开配置路径，建议先校验再原子替换。错误配置保留旧值。Agent 配置变更会重启全部本机服务。Relay 也支持 Unix SIGHUP 和管理台手动重载。设备密钥变动会断开对应设备，客户端密钥、授权或分组变动会使相关会话失效。监听地址或环境变量变更需重启。最近 200 条调用记录保存在内存中，持久日志请从 stderr 外部采集。仅显式运行 `init` 会创建演示文件。上游程序可能自行写入文件。
+两端每 3 秒重新打开配置路径，建议先校验再原子替换。错误配置保留旧值。Agent 配置变更会重启全部本机服务。Relay 地址和设备名不变时，Agent 会跨重载保留未确认的订阅失效通知，包括已删除服务的通知。有订阅的客户端需重连并重新订阅，普通客户端连接保留，但上游会话状态会重置。Relay 也支持 Unix SIGHUP 和管理台手动重载。设备密钥变动会断开对应设备，客户端密钥、授权或分组变动会使相关会话失效。监听地址或环境变量变更需重启。最近 200 条调用记录保存在内存中，持久日志请从 stderr 外部采集。仅显式运行 `init` 会创建演示文件。上游程序可能自行写入文件。
 
 ## Management API · 管理 API
 

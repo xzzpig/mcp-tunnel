@@ -44,7 +44,7 @@ The regular race suite covers the following paths over local transports. Run the
 | Stage / 阶段 | Checks / 检查项 | Tests |
 | --- | --- | --- |
 | Handshake / 初始化 | Block POST or first SSE GET × stop, restart, generation cancellation, timeout / 阻塞 POST 或首次 GET，分别停止、重启、取消旧实例及超时 | `TestConnectionLifecycleMatrix` |
-| Reload / 配置重载 | Replace config while GET and DELETE hang / GET 和 DELETE 挂起时替换配置并恢复上线 | `TestAgentReloadDuringSSEHandshake` |
+| Reload / 配置重载 | Blocked handshake, service removal and offline subscription loss / 握手挂起、删除服务及离线重载后的订阅失效通知 | `TestAgentReloadDuringSSEHandshake`, `TestAgentReloadSubscriptions` |
 | Discovery and calls / 发现与调用 | Interrupted discovery, repeated start, in-flight calls and queued work / 发现失败、重复启动、调用继续、控制取消和队列回收 | `TestDiscoveryFailureDuringCall`, `TestStopCancelsQueue` |
 | Catalog refresh / 目录刷新 | Retain templates on timeout and publish other changes / 模板查询超时时保留旧模板并发布其他变更 | `TestTemplateDiscoveryFailure`, `TestTemplateTimeoutPublishesOtherChanges` |
 | Offline cleanup / 离线回收 | Advance virtual time through discovery failures and preserve calls and subscriptions / 用虚拟时钟验证发现持续失败时仅回收空闲会话 | `TestMaintenanceDuringDiscoveryFailure` |

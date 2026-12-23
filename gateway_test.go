@@ -74,7 +74,7 @@ func (f fixture) start(t *testing.T, svc Service) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runAgent(ctx, Config{Name: "home", Token: f.device, Relay: f.url, Servers: map[string]Service{"demo": svc}})
+		new(agentTunnel).run(ctx, Config{Name: "home", Token: f.device, Relay: f.url, Servers: map[string]Service{"demo": svc}})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	waitFor(t, func() bool {

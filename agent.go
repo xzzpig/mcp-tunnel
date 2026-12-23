@@ -59,8 +59,16 @@ func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(q)
 }
 
-type Agent struct {
+// Keep unacknowledged losses across worker replacement, even for removed services.
+type agentTunnel struct {
 	link     atomic.Pointer[Peer]
+	lostSubs sync.Map // subscriptionKey -> struct{}
+}
+
+type subscriptionKey struct{ service, id string }
+
+type Agent struct {
+	*agentTunnel
 	services map[string]*worker
 }
 type worker struct {
@@ -77,7 +85,6 @@ type worker struct {
 	cancelCycle    context.CancelFunc
 	mu             sync.Mutex
 	sessions       map[string]*localSession
-	lostSubs       map[string]bool // Awaiting Relay acknowledgement.
 }
 type localSession struct {
 	// Discovery can reconnect without ending the lifetime of a business session.
@@ -307,8 +314,7 @@ type clearReason int
 
 const (
 	clearIdle clearReason = iota
-	clearControl
-	clearShutdown
+	clearAll
 )
 
 func (w *worker) clear(reason clearReason) {
@@ -319,7 +325,7 @@ func (w *worker) clear(reason clearReason) {
 			delete(w.sessions, id)
 			s.cancel()
 			if s.ready == nil {
-				if reason == clearControl && (len(s.subscriptions) > 0 || s.active > 0) {
+				if reason == clearAll && (len(s.subscriptions) > 0 || s.active > 0) {
 					// A subscribe may still be completing. Don't block cleanup on the Relay ack.
 					go w.notifyLostSubscriptions(id, s)
 				}
@@ -376,7 +382,7 @@ func (w *worker) maintain(ctx context.Context) {
 }
 
 func (w *worker) run(ctx context.Context) {
-	defer w.clear(clearShutdown)
+	defer w.clear(clearAll)
 	var maintenance sync.WaitGroup
 	maintenance.Go(func() { w.maintain(ctx) })
 	defer maintenance.Wait()
@@ -408,11 +414,7 @@ func (w *worker) run(ctx context.Context) {
 		w.publish(&Catalog{Status: "offline"})
 		if interrupted {
 			// Cancel admitted calls before waiting for discovery transport cleanup.
-			if action == "stop" || action == "restart" {
-				w.clear(clearControl)
-			} else {
-				w.clear(clearShutdown)
-			}
+			w.clear(clearAll)
 			<-done
 			delay = time.Second
 		} else {
@@ -421,7 +423,7 @@ func (w *worker) run(ctx context.Context) {
 				return
 			case action = <-w.control:
 				if action != "start" {
-					w.clear(clearControl)
+					w.clear(clearAll)
 				}
 			case <-time.After(delay):
 				delay = min(delay*2, 30*time.Second)
@@ -515,24 +517,29 @@ func (w *worker) notifyLostSubscriptions(id string, s *localSession) {
 	if len(s.subscriptions) == 0 {
 		return
 	}
-	w.mu.Lock()
-	if w.lostSubs == nil {
-		w.lostSubs = make(map[string]bool)
-	}
-	w.lostSubs[id] = true
-	w.mu.Unlock()
-	if p := w.agent.link.Load(); p != nil {
-		w.reportLoss(p, id)
+	key := subscriptionKey{w.name, id}
+	a := w.agent
+	a.lostSubs.Store(key, struct{}{})
+	if p := a.link.Load(); p != nil && p.ctx.Err() == nil {
+		a.reportLoss(p, key)
 	}
 }
 
-func (w *worker) reportLoss(p *Peer, id string) {
+func (a *agentTunnel) replayLosses(p *Peer) {
+	a.lostSubs.Range(func(k, _ any) bool {
+		go a.reportLoss(p, k.(subscriptionKey))
+		return true
+	})
+}
+
+func (a *agentTunnel) reportLoss(p *Peer, key subscriptionKey) {
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 	defer cancel()
-	if p.request(ctx, Frame{Kind: "subscription-lost", Service: w.name, Session: id}, nil) == nil {
-		w.mu.Lock()
-		delete(w.lostSubs, id)
-		w.mu.Unlock()
+	if p.request(ctx, Frame{Kind: "subscription-lost", Service: key.service, Session: key.id}, nil) == nil {
+		a.lostSubs.Delete(key)
+	} else if p.ctx.Err() == nil {
+		// Legacy Relays can confirm a missing binding via release.
+		p.send(Frame{Kind: "check-session", Service: key.service, Session: key.id})
 	}
 }
 
@@ -547,6 +554,9 @@ func invoke[P, R any](ctx context.Context, data json.RawMessage, fn func(context
 }
 
 func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
+	if f.Kind == "release" {
+		a.lostSubs.Delete(subscriptionKey{f.Service, f.Session})
+	}
 	w := a.services[f.Service]
 	if w == nil {
 		return nil, errors.New("unknown service")
@@ -563,7 +573,6 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 		w.mu.Lock()
 		s := w.sessions[f.Session]
 		delete(w.sessions, f.Session)
-		delete(w.lostSubs, f.Session) // A release also confirms the binding is gone.
 		if s != nil {
 			s.cancel()
 			if s.ready == nil {
@@ -661,27 +670,16 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 
 // A release may have been lost while disconnected. Only the Relay knows
 // which downstream bindings survived; check them again after reconnect.
-// Periodic checks cover subscriptions and outstanding loss reports.
+// Periodic checks cover subscribed sessions.
 func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	w.mu.Lock()
-	var ids, lost []string
-	for id := range w.lostSubs {
-		if reconnect {
-			lost = append(lost, id)
-		} else {
-			// Older Relays do not reply to loss notifications but still send releases.
-			ids = append(ids, id)
-		}
-	}
+	var ids []string
 	for id, s := range w.sessions {
 		if reconnect || len(s.subscriptions) > 0 {
 			ids = append(ids, id)
 		}
 	}
 	w.mu.Unlock()
-	for _, id := range lost {
-		go w.reportLoss(p, id)
-	}
 	for _, id := range ids {
 		if p.send(Frame{Kind: "check-session", Service: w.name, Session: id}) != nil {
 			return
@@ -689,8 +687,12 @@ func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	}
 }
 
-func runAgent(ctx context.Context, c Config) {
-	a := &Agent{services: map[string]*worker{}}
+func (c Config) tunnelURL() string {
+	return strings.TrimSuffix(c.Relay, "/") + "/ws/" + c.Name
+}
+
+func (t *agentTunnel) run(ctx context.Context, c Config) {
+	a := &Agent{agentTunnel: t, services: map[string]*worker{}}
 	var wg sync.WaitGroup
 	for name, v := range c.Servers {
 		w := &worker{agent: a, name: name, cfg: v, control: make(chan string, 8), dirty: make(chan struct{}, 1), slots: make(chan struct{}, v.Concurrency), sessions: map[string]*localSession{}}
@@ -702,7 +704,7 @@ func runAgent(ctx context.Context, c Config) {
 	delay := time.Second
 	for ctx.Err() == nil {
 		dial, cancel := context.WithTimeout(ctx, 12*time.Second)
-		ws, resp, e := websocket.Dial(dial, strings.TrimSuffix(c.Relay, "/")+"/ws/"+c.Name, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + c.Token}}})
+		ws, resp, e := websocket.Dial(dial, c.tunnelURL(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + c.Token}}})
 		cancel()
 		if e == nil {
 			p := peer(ctx, ws)
@@ -716,6 +718,7 @@ func runAgent(ctx context.Context, c Config) {
 			// connection's completed replay can enable batch operations.
 			p.send(Frame{Kind: "catalog-ready"})
 			go func() {
+				a.replayLosses(p)
 				for _, w := range a.services {
 					w.checkSessions(p, true)
 				}

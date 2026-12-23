@@ -161,7 +161,7 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
 	defer up.Close()
 	w := onlineWorker()
-	defer w.clear(clearShutdown)
+	defer w.clear(clearAll)
 	w.cfg.URL = up.URL
 	f := setup(t)
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
@@ -220,7 +220,9 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	w.agent.link.Store(nil)
 	w.mu.Lock()
 	var upstream *mcp.ClientSession
-	for _, session := range w.sessions {
+	var key subscriptionKey
+	for id, session := range w.sessions {
+		key = subscriptionKey{w.name, id}
 		upstream = session.client
 	}
 	w.mu.Unlock()
@@ -229,12 +231,11 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	}
 	must(t, upstream.Close())
 	waitFor(t, func() bool {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		return len(w.lostSubs) == 1
+		_, ok := w.agent.lostSubs.Load(key)
+		return ok
 	})
 	w.agent.link.Store(p)
-	w.checkSessions(p, true)
+	w.agent.replayLosses(p)
 	waitFor(t, func() bool {
 		found := false
 		f.r.bindings.Range(func(_, _ any) bool { found = true; return false })
