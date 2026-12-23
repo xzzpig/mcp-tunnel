@@ -1,6 +1,7 @@
 """Render both Helm configuration sources and validate the actual Secret with Relay."""
 import base64
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -22,12 +23,12 @@ def render(values, error=None):
     return {doc["kind"]: doc for doc in yaml.safe_load_all(result.stdout)}
 
 
-def relay(docs):
+def relay(docs, **env):
     data = base64.b64decode(docs["Secret"]["data"]["relay.yaml"])
     with tempfile.NamedTemporaryFile() as f:
         f.write(data)
         f.flush()
-        subprocess.run([sys.argv[1], "validate", "-mode", "relay", "-config", f.name], check=True)
+        subprocess.run([sys.argv[1], "validate", "-mode", "relay", "-config", f.name], check=True, env=dict(os.environ, **env))
     return yaml.safe_load(data)
 
 
@@ -141,3 +142,41 @@ for bad, key in [
     ({"oidc": {"users": {"someone": "single"}}}, "users"),
 ]:
     render({"config": dict(bad, admin=secrets.token_hex(32))}, key)
+
+assert pod["spec"]["automountServiceAccountToken"] is False
+assert pod["spec"]["securityContext"]["runAsNonRoot"] is True
+container = pod["spec"]["containers"][0]
+assert container["securityContext"]["readOnlyRootFilesystem"] is True
+assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
+assert container["ports"] == [{"name": "http", "containerPort": 3000}]
+assert container["livenessProbe"]["httpGet"] == {"path": "/healthz", "port": "http"}
+assert container["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": "http"}
+
+runtime = {
+    "config": {"admin": "${ADMIN_KEY}"},
+    "serviceAccount": {"create": True, "annotations": {"example.com/role": "relay"}},
+    "extraEnv": [{"name": "ADMIN_KEY", "valueFrom": {"secretKeyRef": {"name": "keys", "key": "admin"}}}],
+    "extraEnvFrom": [{"secretRef": {"name": "devices"}}],
+    "podSecurityContext": {"runAsGroup": 65532},
+    "securityContext": {"runAsNonRoot": True},
+    "livenessProbe": {"timeoutSeconds": 5},
+    "readinessProbe": None,
+}
+docs = render(runtime)
+assert relay(docs, ADMIN_KEY=secrets.token_hex(32))["admin"] == "${ADMIN_KEY}"
+sa = docs["ServiceAccount"]["metadata"]
+assert sa["annotations"] == runtime["serviceAccount"]["annotations"]
+spec = docs["Deployment"]["spec"]["template"]["spec"]
+assert spec["serviceAccountName"] == sa["name"] == "test"
+assert spec["securityContext"]["runAsGroup"] == 65532
+container = spec["containers"][0]
+assert container["securityContext"]["runAsNonRoot"] is True
+assert container["env"] == runtime["extraEnv"] and container["envFrom"] == runtime["extraEnvFrom"]
+assert container["livenessProbe"]["timeoutSeconds"] == 5 and "readinessProbe" not in container
+
+docs = render(dict(external, existingSecretKey="other.yaml", serviceAccount={"name": "existing"}))
+assert "ServiceAccount" not in docs
+spec = docs["Deployment"]["spec"]["template"]["spec"]
+assert spec["serviceAccountName"] == "existing"
+assert spec["volumes"][0]["secret"]["items"] == [{"key": "other.yaml", "path": "relay.yaml"}]
+render(dict(external, existingSecretKey="bad/path"), "existingSecretKey")

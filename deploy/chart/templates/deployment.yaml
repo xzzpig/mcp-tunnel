@@ -20,13 +20,14 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      automountServiceAccountToken: false
+      {{- with .Values.serviceAccount }}
+      {{- if or .create .name }}
+      serviceAccountName: {{ .name | default (include "tunnel.fullname" $) | quote }}
+      {{- end }}
+      automountServiceAccountToken: {{ .automount }}
+      {{- end }}
       securityContext:
-        fsGroup: 65532
-        runAsUser: 65532
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -53,19 +54,32 @@ spec:
           {{- end }}
           args: ["relay", "-config", "/config/relay.yaml"]
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
-            - containerPort: 3000
+            - name: http
+              containerPort: 3000
+          {{- with .Values.livenessProbe }}
           livenessProbe:
-            httpGet: {path: /healthz, port: 3000}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
           readinessProbe:
-            httpGet: {path: /readyz, port: 3000}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
       volumes:
         - name: config
           secret:
             secretName: {{ include "tunnel.secret" . | quote }}
+            items:
+              - key: {{ if .Values.existingSecret }}{{ .Values.existingSecretKey | quote }}{{ else }}"relay.yaml"{{ end }}
+                path: relay.yaml

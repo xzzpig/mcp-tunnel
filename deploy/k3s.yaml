@@ -50,8 +50,8 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         fsGroup: 65532
-        runAsUser: 65532
         runAsNonRoot: true
+        runAsUser: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -61,21 +61,36 @@ spec:
           args: ["relay", "-config", "/config/relay.yaml"]
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
             capabilities:
-              drop: [ALL]
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
           ports:
-            - containerPort: 3000
+            - name: http
+              containerPort: 3000
           livenessProbe:
-            httpGet: {path: /healthz, port: 3000}
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 1
           readinessProbe:
-            httpGet: {path: /readyz, port: 3000}
+            failureThreshold: 3
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 1
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
       volumes:
         - name: config
           secret:
             secretName: "mcp-tunnel-config"
+            items:
+              - key: "relay.yaml"
+                path: relay.yaml
 ---
 # Source: mcp-tunnel/templates/ingress.yaml
 apiVersion: networking.k8s.io/v1

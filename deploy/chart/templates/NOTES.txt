@@ -1,0 +1,6 @@
+Forward the Relay Service to your local machine:
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "tunnel.fullname" . }} 3000:{{ .Values.service.port }}
+
+Console: http://127.0.0.1:3000/
+MCP:     http://127.0.0.1:3000/mcp
+Use separate admin and client credentials. Keep the console private.

@@ -8,15 +8,15 @@
       "additionalProperties": false,
       "properties": {
         "listen": {"enum": ["0.0.0.0:3000", ":3000"]},
-        "admin": {"type": "string", "minLength": 32},
-        "agents": {"type": "object", "additionalProperties": {"type": "string", "minLength": 32}},
+        "admin": {"$ref": "#/definitions/credential"},
+        "agents": {"type": "object", "additionalProperties": {"$ref": "#/definitions/credential"}},
         "clients": {
           "type": "object",
           "additionalProperties": {
             "type": "object",
             "required": ["token"],
             "properties": {
-              "token": {"type": "string", "minLength": 32},
+              "token": {"$ref": "#/definitions/credential"},
               "allow": {"type": "array", "items": {"type": "string"}}
             },
             "additionalProperties": false
@@ -125,7 +125,31 @@
     "nameOverride": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z]([a-z0-9-]*[a-z0-9])?$"},
     "fullnameOverride": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z]([a-z0-9-]*[a-z0-9])?$"},
     "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
-    "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}}
+    "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"type": "string"},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "automount": {"type": "boolean"}
+      },
+      "required": ["create", "automount"]
+    },
+    "existingSecretKey": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+    "podSecurityContext": {"type": "object"},
+    "securityContext": {"type": "object"},
+    "livenessProbe": {"type": "object"},
+    "readinessProbe": {"type": "object"},
+    "extraEnv": {"type": "array", "items": {"type": "object"}},
+    "extraEnvFrom": {"type": "array", "items": {"type": "object"}}
   },
-  "required": ["image", "service", "ingress"]
+  "required": ["image", "service", "ingress", "serviceAccount", "existingSecretKey", "podSecurityContext", "securityContext"],
+  "definitions": {
+    "credential": {
+      "type": "string",
+      "anyOf": [{"minLength": 32}, {"pattern": "\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}"}]
+    }
+  }
 }

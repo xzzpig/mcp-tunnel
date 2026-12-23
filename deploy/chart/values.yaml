@@ -6,12 +6,46 @@ podAnnotations: {}
 # Set exactly one source. See values.example.yaml.
 config: {}
 existingSecret: ""
+existingSecretKey: relay.yaml
 
 image:
   repository: ghcr.io/xzzpig/mcp-tunnel
   tag: "dev"
   pullPolicy: Always
 imagePullSecrets: []
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+  automount: false
+
+podSecurityContext:
+  fsGroup: 65532
+  runAsUser: 65532
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+livenessProbe:
+  httpGet: {path: /healthz, port: http}
+  periodSeconds: 10
+  timeoutSeconds: 1
+  failureThreshold: 3
+readinessProbe:
+  httpGet: {path: /readyz, port: http}
+  periodSeconds: 10
+  timeoutSeconds: 1
+  failureThreshold: 3
+
+extraEnv: []
+extraEnvFrom: []
 
 service:
   type: ClusterIP

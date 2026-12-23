@@ -83,9 +83,9 @@ Open `http://127.0.0.1:3000` with the admin key. Use the home key for the Agent 
 existingSecret: mcp-tunnel-config
 ```
 
-The external Secret must contain a complete `relay.yaml` in the release namespace with `listen: "0.0.0.0:3000"`. Helm leaves it intact on uninstall. Both modes mount the directory read-only without `subPath`. For key changes, pin the installed chart version and keep the image and Pod settings unchanged. After Kubernetes projects the update, Relay checks every three seconds and keeps the last valid configuration on error.
+The external Secret must contain the full Relay configuration under `existingSecretKey` (default `relay.yaml`) in the release namespace with `listen: "0.0.0.0:3000"`. Helm leaves it intact on uninstall. Both modes mount the directory read-only without `subPath`. For key changes, pin the installed chart version and keep the image and Pod settings unchanged. After Kubernetes projects the update, Relay checks every three seconds and keeps the last valid configuration on error.
 
-外部 Secret 需在同一命名空间，包含完整的 `relay.yaml` 并设置 `listen: "0.0.0.0:3000"`。卸载时保留该 Secret。两种模式均只读挂载整个目录，不使用 `subPath`。只更新密钥时，指定当前已安装的 Chart 版本，保持镜像和 Pod 参数不变即可避免重启。Kubernetes 同步挂载文件后，Relay 每三秒检查一次，配置无效时继续使用上一份有效配置。
+外部 Secret 需在同一命名空间，在 `existingSecretKey`（默认 `relay.yaml`）下提供完整配置 并设置 `listen: "0.0.0.0:3000"`。卸载时保留该 Secret。两种模式均只读挂载整个目录，不使用 `subPath`。只更新密钥时，指定当前已安装的 Chart 版本，保持镜像和 Pod 参数不变即可避免重启。Kubernetes 同步挂载文件后，Relay 每三秒检查一次，配置无效时继续使用上一份有效配置。
 
 The example selects the newest development build. Use Helm 3.17.3 or later. If GHCR requires authentication, run `helm registry login ghcr.io` with package read access. To install from a checkout, use `deploy/chart` and omit the version constraint.
 
@@ -122,6 +122,13 @@ Specific versions above are examples. Omit `--version` to select the latest stab
 | `ingress.className` | `""` | Ingress class · 控制器类名 |
 | `ingress.annotations` / `ingress.labels` | `{}` / `{}` | Ingress metadata · 注解与标签 |
 | `ingress.tls` | `[]` | Optional TLS entries with `hosts` and `secretName` · 可配置多组域名与证书 |
+| `existingSecretKey` | `relay.yaml` | Only this key is mounted at `/config/relay.yaml` · 仅将外部 Secret 的指定键挂载为配置文件 |
+| `serviceAccount.create` / `serviceAccount.name` | `false` / `""` | Create an account or reference one by name. Empty uses namespace default when not creating · 创建或引用服务账号，默认使用命名空间默认账号 |
+| `serviceAccount.annotations` / `serviceAccount.automount` | `{}` / `false` | Annotations on created account / mount API token in Pod · 新建账号的注解 / 是否挂载 API 令牌 |
+| `podSecurityContext` | UID / fsGroup 65532 | Non-root, RuntimeDefault seccomp · 非 root 运行，使用运行时默认 seccomp |
+| `securityContext` | [values.yaml](../deploy/chart/values.yaml) | Read-only root, no privilege escalation, drop all capabilities · 只读根目录、禁止提权、移除全部特权能力 |
+| `livenessProbe` / `readinessProbe` | `/healthz` / `/readyz` | HTTP on named port `http` (3000). Set a probe to `null` to disable · 可单独调整探针，设为 null 关闭 |
+| `extraEnv` / `extraEnvFrom` | `[]` / `[]` | Kubernetes container env / envFrom · 注入环境变量或引用 Secret、ConfigMap |
 | `resources` | `{}` | Container requests and limits · 容器资源请求和限制 |
 | `nodeSelector` / `tolerations` / `affinity` | `{}` / `[]` / `{}` | Pod scheduling · 节点选择、容忍和亲和性 |
 
@@ -150,6 +157,27 @@ ingress:
       hosts:
         - mcp.example.org
 ```
+
+### Environment variables · 环境变量
+
+To keep credentials out of Helm values, use a Secret in the same namespace. This minimal example configures only the administrator. Use separate keys for devices and clients. Relay expands the placeholder at startup. Changes to environment-backed credentials require a Pod restart. File-backed Secret updates support hot reload.
+
+若希望密钥不进入 Helm 发布历史，可引用同命名空间已有的 Secret。下例只配置管理员，设备和客户端应分别使用独立密钥。Relay 在启动时展开占位符。更新环境变量来源后须重启 Pod，直接挂载的配置 Secret 支持热加载。
+
+```yaml
+config:
+  admin: "${ADMIN_KEY}"
+extraEnv:
+  - name: ADMIN_KEY
+    valueFrom:
+      secretKeyRef:
+        name: relay-credentials
+        key: admin
+```
+
+Relay keeps sessions in memory. The chart uses one replica and Recreate. An upgrade that changes the Pod template briefly interrupts connections. After installation, `helm get notes mcp-tunnel` shows the port-forward command.
+
+Relay 在内存中维护会话，固定使用单副本和 Recreate。改变 Pod 模板的升级会短暂中断连接。安装后可通过 `helm get notes mcp-tunnel` 查看端口转发命令。
 
 ### K3s
 
