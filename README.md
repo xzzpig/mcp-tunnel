@@ -14,6 +14,8 @@ One Go binary runs either role. The Relay supports a read-only filesystem and ne
 
 [Quick start](docs/quickstart.md) · [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Helm (OCI)](docs/deployment.md#kubernetes) · [Operations & API](docs/operations.md)
 
+[Helm values example](deploy/chart/values.example.yaml) · Use `config` to let Helm create the Relay Secret or `existingSecret` to reference one.
+
 ![Relay console with two connected devices](docs/images/overview.png)
 
 ## Try it locally

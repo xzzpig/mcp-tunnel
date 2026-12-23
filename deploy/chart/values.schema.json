@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listen": {"enum": ["0.0.0.0:3000", ":3000"]},
+        "admin": {"type": "string", "minLength": 32},
+        "agents": {"type": "object", "additionalProperties": {"type": "string", "minLength": 32}},
+        "clients": {"type": "object", "additionalProperties": {
+          "type": "object",
+          "required": ["token"],
+          "properties": {"token": {"type": "string", "minLength": 32}}
+        }},
+        "groups": {"type": "object"},
+        "aliases": {"type": "object"},
+        "oidc": {"type": "object"}
+      }
+    },
+    "existingSecret": {"type": "string"},
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string", "minLength": 1},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string"},
+        "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "host": {"type": "string"},
+        "tlsSecret": {"type": "string", "minLength": 1}
+      }
+    },
+    "resources": {"type": "object"},
+    "nodeSelector": {"type": "object"},
+    "tolerations": {"type": "array"},
+    "affinity": {"type": "object"}
+  }
+}

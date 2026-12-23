@@ -1,3 +1,18 @@
+{{- if eq (empty .Values.config) (empty .Values.existingSecret) }}
+{{- fail "set exactly one of config or existingSecret" }}
+{{- end }}
+{{- $secret := default (printf "%s-relay" .Release.Name) .Values.existingSecret }}
+{{- with .Values.config }}
+{{- if not .admin }}{{ fail "config.admin is required" }}{{ end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret | quote }}
+type: Opaque
+data:
+  relay.yaml: {{ mergeOverwrite (dict "listen" "0.0.0.0:3000") . | toYaml | b64enc | quote }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,10 +36,30 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: relay
-          image: {{ .Values.image | quote }}
-          imagePullPolicy: Always
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           args: ["relay", "-config", "/config/relay.yaml"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -42,30 +77,38 @@ spec:
       volumes:
         - name: config
           secret:
-            secretName: {{ .Values.secret | quote }}
+            secretName: {{ $secret | quote }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}
 spec:
+  type: {{ .Values.service.type }}
   selector:
     app: {{ .Release.Name }}
   ports:
-    - port: 3000
+    - port: {{ .Values.service.port }}
       targetPort: 3000
-{{ if .Values.host }}
+{{ if .Values.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
   tls:
-    - hosts: [{{ .Values.host | quote }}]
-      secretName: {{ .Values.tlsSecret }}
+    - hosts: [{{ required "ingress.host is required when ingress is enabled" .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecret | quote }}
   rules:
-    - host: {{ .Values.host | quote }}
+    - host: {{ .Values.ingress.host | quote }}
       http:
         paths:
 {{ range list "/mcp" "/ws" "/.well-known" }}
@@ -75,6 +118,6 @@ spec:
               service:
                 name: {{ $.Release.Name }}
                 port:
-                  number: 3000
+                  number: {{ $.Values.service.port }}
 {{ end }}
 {{ end }}

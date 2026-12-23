@@ -27,17 +27,18 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.17.3
-      - run: helm lint deploy/chart && ./scripts/render-k3s.sh | diff -u deploy/k3s.yaml -
+      - run: helm lint deploy/chart --set existingSecret=mcp-tunnel-config && ./scripts/render-k3s.sh | diff -u deploy/k3s.yaml -
         shell: bash
       - name: Test Helm OCI versions and retention locally
         run: ./scripts/test-chart.sh
       - run: ./scripts/build.sh
-      - name: Test configuration generator and batch controls
+      - name: Test Helm values, configuration generator and batch controls
         env:
           URL_PARITY: ${{ inputs.url_parity }}
         run: |
           python3 -m venv "$RUNNER_TEMP/console"
-          "$RUNNER_TEMP/console/bin/python" -m pip install playwright==1.56.0
+          "$RUNNER_TEMP/console/bin/python" -m pip install playwright==1.56.0 PyYAML==6.0.2
+          "$RUNNER_TEMP/console/bin/python" scripts/test_chart.py ./bin/mcp-tunnel-linux-amd64
           args=()
           if [[ "$URL_PARITY" == true ]]; then args+=(--url-parity); fi
           "$RUNNER_TEMP/console/bin/python" scripts/test_console.py ./bin/mcp-tunnel-linux-amd64 "${args[@]}"
@@ -125,7 +126,7 @@ jobs:
           helm push "dist/$file" "$ROOT"
           helm pull "$ROOT/mcp-tunnel" --version "$CHART_VERSION" -d "$RUNNER_TEMP"
           cmp "dist/$file" "$RUNNER_TEMP/$file"
-          helm template test "$RUNNER_TEMP/$file" | grep -F "image: \"$IMAGE\""
+          helm template test --set existingSecret=mcp-tunnel-config "$RUNNER_TEMP/$file" | grep -F "image: \"$IMAGE\""
           echo "Published $ROOT/mcp-tunnel version $CHART_VERSION" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain the newest 30 dev charts
         if: github.ref == 'refs/heads/dev'

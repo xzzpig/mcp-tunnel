@@ -1,0 +1,47 @@
+# Replace all three keys before installing. 每把密钥分别运行 openssl rand -hex 32 生成。
+config:
+  listen: "0.0.0.0:3000"
+  admin: "ADMIN_KEY"
+  agents:
+    home: "DEVICE_KEY"
+  clients:
+    assistant:
+      token: "CLIENT_KEY"
+      allow:
+        - home/demo/hello
+        - home/demo/@resources
+        - home/demo/@prompts
+  groups:
+    desk: [home/demo/hello]
+  aliases:
+    home/demo/hello: greet
+
+# To use an external Secret, remove config above. 使用已有 Secret 时请删除上面的 config。
+existingSecret: ""
+
+# Keep the packaged tag unless overriding it. 默认使用 Chart 自带的镜像标签。
+image:
+  repository: ghcr.io/xzzpig/mcp-tunnel
+  # tag: "dev"
+  pullPolicy: Always
+imagePullSecrets: []
+# - name: registry-credentials
+
+service:
+  type: ClusterIP
+  port: 3000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: mcp.example.com
+  tlsSecret: mcp-tunnel-tls
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+nodeSelector: {}
+tolerations: []
+affinity: {}

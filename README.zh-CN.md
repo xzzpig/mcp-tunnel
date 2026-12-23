@@ -14,6 +14,8 @@
 
 [快速开始](docs/quickstart.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [Helm 安装（OCI）](docs/deployment.md#kubernetes) · [运维与 API](docs/operations.md)
 
+[Helm 参数示例](deploy/chart/values.example.yaml) · 填写 `config` 即可由 Helm 创建 Relay 配置 Secret，也可用 `existingSecret` 引用已有 Secret。
+
 ![管理台显示两台在线设备和各自的服务](docs/images/overview.png)
 
 ## 本机体验

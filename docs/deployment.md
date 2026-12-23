@@ -47,17 +47,45 @@ docker compose up --build -d
 
 ## Kubernetes
 
-Create the Secret below for [K3s](../deploy/k3s.yaml) or [Helm](../deploy/chart). Adjust host and TLS Secret before installation. Mount the whole directory without `subPath` for Secret or ConfigMap updates. Kubernetes projection takes additional time. Keep plaintext keys out of ConfigMaps. Repeat the first command to update the Secret.
+### Helm
 
-K3s 和 Helm 均使用包含完整 `relay.yaml` 的 Secret。先调整域名并创建 TLS 证书。更新时重新执行第一条命令，等待 Kubernetes 同步挂载目录。Secret 和 ConfigMap 均应挂载整个目录，避免使用 `subPath`。明文密钥请仅放入 Secret。
+Choose one source. With `config`, Helm creates and maintains `<release>-relay`. Generate private values once, then reuse the same file for upgrades. See the [full example](../deploy/chart/values.example.yaml) and [Relay settings](configuration.md#relay).
+
+配置来源二选一。使用 `config` 时，Helm 自动创建和维护 `<release>-relay`，无需预建配置 Secret。首次安装生成一次私有参数文件，后续升级沿用该文件。参见[完整示例](../deploy/chart/values.example.yaml)和 [Relay 参数](configuration.zh-CN.md#relay)。
 
 ```sh
-kubectl create secret generic mcp-tunnel-config --from-file=relay.yaml=./config/relay.yaml --dry-run=client -o yaml | kubectl apply -f -
+umask 077
+VALUES="$HOME/mcp-tunnel.values.yaml"
+if [ ! -e "$VALUES" ]; then
+  cat > "$VALUES" <<EOF
+config:
+  admin: "$(openssl rand -hex 32)"
+  agents:
+    home: "$(openssl rand -hex 32)"
+  clients:
+    assistant:
+      token: "$(openssl rand -hex 32)"
+      allow: ["home/demo/hello"]
+EOF
+fi
+
 CHART=oci://ghcr.io/xzzpig/charts/mcp-tunnel
 helm upgrade --install mcp-tunnel "$CHART" \
-  --version '>=0.0.0-dev.0 <0.0.0-dev.z' --set host=mcp.example.org
+  --version '>=0.0.0-dev.0 <0.0.0-dev.z' --reset-values -f "$VALUES"
 kubectl port-forward service/mcp-tunnel 3000:3000
 ```
+
+Open `http://127.0.0.1:3000` with the admin key. Use the home key for the Agent and the assistant token for the MCP client. Keep values out of Git. Helm stores inline secrets in release history. For external management, replace the entire `config` block with the following line and run the same Helm command.
+
+用管理密钥访问 `http://127.0.0.1:3000`。将 home 密钥交给 Agent，assistant 的 token 交给 MCP 客户端。请勿将私有参数文件提交到 Git。内联密钥会保存在 Helm 发布历史中。如需外部管理，将整个 `config` 段替换为下面这行，再执行相同的 Helm 命令。
+
+```yaml
+existingSecret: mcp-tunnel-config
+```
+
+The external Secret must contain a complete `relay.yaml` in the release namespace with `listen: "0.0.0.0:3000"`. Helm leaves it intact on uninstall. Both modes mount the directory read-only without `subPath`. For key changes, pin the installed chart version and keep the image and Pod settings unchanged. After Kubernetes projects the update, Relay checks every three seconds and keeps the last valid configuration on error.
+
+外部 Secret 需在同一命名空间，包含完整的 `relay.yaml` 并设置 `listen: "0.0.0.0:3000"`。卸载时保留该 Secret。两种模式均只读挂载整个目录，不使用 `subPath`。只更新密钥时，指定当前已安装的 Chart 版本，保持镜像和 Pod 参数不变即可避免重启。Kubernetes 同步挂载文件后，Relay 每三秒检查一次，配置无效时继续使用上一份有效配置。
 
 The example selects the newest development build. Use Helm 3.17.3 or later. If GHCR requires authentication, run `helm registry login ghcr.io` with package read access. To install from a checkout, use `deploy/chart` and omit the version constraint.
 
@@ -74,18 +102,43 @@ Specific versions above are examples. Omit `--version` to select the latest stab
 
 表中的具体版本仅为示例。发布首个正式版后，省略 `--version` 可选择最新正式版。`--devel` 也会匹配正式版和 RC。开发版 Chart 使用 GitHub Actions 运行编号，保留最近 30 个开发版本。Docker 用户仍可使用滚动镜像 `:dev`。
 
-For the static K3s manifest, replace the Helm command above with `kubectl apply -f deploy/k3s.yaml` after editing the host and TLS Secret. Use port forwarding to reach the private console.
-
-使用 K3s 静态清单时，先修改域名和 TLS Secret，再用 `kubectl apply -f deploy/k3s.yaml` 替换上面的 Helm 命令。通过端口转发访问内网管理台。
-
-## Helm values · Helm 参数
+### Helm values · Helm 参数
 
 | Key | Default | Purpose · 用途 |
 | --- | --- | --- |
-| `image` | Source / 源码 `ghcr.io/xzzpig/mcp-tunnel:dev` · OCI version as above / OCI 见上表 | Relay image, pulled on start · 启动时拉取的镜像 |
-| `secret` | `mcp-tunnel-config` | Existing Secret containing `relay.yaml` · 预创建的配置 Secret |
-| `host` | `""` | Empty disables Ingress · 留空不创建 Ingress |
-| `tlsSecret` | `mcp-tunnel-tls` | TLS certificate for the host · 域名证书 Secret |
+| `config` | `{}` | Relay settings including `admin`. Listen defaults to `0.0.0.0:3000` · 内联配置，必填管理密钥 |
+| `existingSecret` | `""` | External Secret instead of `config` · 与内联配置互斥 |
+| `image.repository` | `ghcr.io/xzzpig/mcp-tunnel` | Relay image · 镜像仓库 |
+| `image.tag` | Source / 源码 `dev` | OCI package pins the tag above · OCI 包按上表固定标签 |
+| `image.pullPolicy` / `imagePullSecrets` | `Always` / `[]` | Pull policy and registry credentials · 拉取策略和凭据引用 |
+| `service.type` / `service.port` | `ClusterIP` / `3000` | Service forwards to Pod port 3000 · 服务转发至容器 3000 端口 |
+| `ingress.enabled` / `ingress.host` | `false` / `""` | Host required when enabled · 开启时须填写域名 |
+| `ingress.className` / `ingress.annotations` | `""` / `{}` | Controller class and annotations · 控制器类名与注解 |
+| `ingress.tlsSecret` | `mcp-tunnel-tls` | TLS certificate Secret · 域名证书 Secret |
+| `resources` | `{}` | Container requests and limits · 容器资源请求和限制 |
+| `nodeSelector` / `tolerations` / `affinity` | `{}` / `[]` / `{}` | Pod scheduling · 节点选择、容忍和亲和性 |
+
+For public access, add this block to your values and provide a TLS certificate via your controller or a separate TLS Secret. Ingress routes only `/mcp`, `/ws` and `/.well-known`. Publishing the Service directly also exposes the console and management API.
+
+需要公网访问时，将下段加入参数文件，通过控制器签发证书或单独提供 TLS Secret。Ingress 仅转发 `/mcp`、`/ws` 和 `/.well-known`。直接公开 Service 也会暴露管理台和管理 API。
+
+```yaml
+ingress:
+  enabled: true
+  host: mcp.example.org
+  tlsSecret: mcp-tunnel-tls
+```
+
+### K3s
+
+For the [standalone manifest](../deploy/k3s.yaml), edit the host and TLS Secret and provide the external configuration as above. Repeat the first command to update it.
+
+使用 [K3s 静态清单](../deploy/k3s.yaml)时，先修改域名和 TLS Secret，按上述外部配置要求准备文件。更新配置时重复第一条命令。
+
+```sh
+kubectl create secret generic mcp-tunnel-config --from-file=relay.yaml=./config/relay.yaml --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f deploy/k3s.yaml
+```
 
 ## Agent startup · Agent 自启动
 

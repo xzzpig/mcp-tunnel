@@ -15,7 +15,7 @@ for ref in v1.0.0 v1.1.0-rc.1 v1.0.1-rc.2+build.3 dev dev; do
   export IMAGE="$(value image)" CHART_VERSION="$(value chart_version)" APP_VERSION="$(value app_version)"
   ./scripts/package-chart.sh "$tmp"
   helm push "$tmp/mcp-tunnel-$CHART_VERSION.tgz" "$root" --plain-http
-  helm template test "$root/mcp-tunnel" --plain-http --version "$CHART_VERSION" | grep -F "image: \"$IMAGE\""
+  helm template test --set existingSecret=mcp-tunnel-config "$root/mcp-tunnel" --plain-http --version "$CHART_VERSION" | grep -F "image: \"$IMAGE\""
 done
 helm show chart "$root/mcp-tunnel" --plain-http | grep -Fx 'version: 1.0.0'
 helm show chart "$root/mcp-tunnel" --plain-http --version '>=0.0.0-dev.0 <0.0.0-dev.z' | grep -Fx 'version: 0.0.0-dev.123'

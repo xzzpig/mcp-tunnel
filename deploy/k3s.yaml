@@ -6,6 +6,7 @@ kind: Service
 metadata:
   name: mcp-tunnel
 spec:
+  type: ClusterIP
   selector:
     app: mcp-tunnel
   ports:
@@ -67,7 +68,7 @@ metadata:
 spec:
   tls:
     - hosts: ["mcp.example.com"]
-      secretName: mcp-tunnel-tls
+      secretName: "mcp-tunnel-tls"
   rules:
     - host: "mcp.example.com"
       http:

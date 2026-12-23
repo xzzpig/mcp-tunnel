@@ -1,4 +1,25 @@
-image: ghcr.io/xzzpig/mcp-tunnel:dev
-secret: mcp-tunnel-config
-host: ""
-tlsSecret: mcp-tunnel-tls
+# Set exactly one source. See values.example.yaml.
+config: {}
+existingSecret: ""
+
+image:
+  repository: ghcr.io/xzzpig/mcp-tunnel
+  tag: "dev"
+  pullPolicy: Always
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 3000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecret: mcp-tunnel-tls
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
