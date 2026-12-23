@@ -30,6 +30,49 @@ docker run --rm --read-only -p 127.0.0.1:3000:3000 \
   relay -config /config/relay.yaml
 ```
 
+## Builds
+
+Choose one binary per host. CI artifacts and tagged releases include all 14 binaries and `SHA256SUMS`. Linux, macOS (`darwin`) and Windows each support amd64 and arm64. Windows filenames end in `.exe`.
+
+每台主机按角色选择一个程序。CI 构建产物和正式或预发布版本均包含 14 个文件及 `SHA256SUMS`。各系统均提供 amd64 和 arm64 两种架构。Windows 文件名带 `.exe` 后缀。
+
+| Build / 版本 | Filename / 文件名 | Platforms / 系统 | Includes / 内容 |
+| --- | --- | --- | --- |
+| Full / 完整版 | `mcp-tunnel-<os>-<arch>` | Linux, macOS, Windows | Relay, UI, Agent, init, demo |
+| Agent | `mcp-tunnel-agent-<os>-<arch>` | Linux, macOS, Windows | Agent |
+| Relay | `mcp-tunnel-relay-linux-<arch>` | Linux | Relay, UI |
+
+Rename the standalone binary as shown below and make it executable. Both builds accept the matching role subcommand or start directly. They support `key`, `version` and `validate` with the role inferred. The full build retains its original CLI. Use the full build for `init` and for the stdio demo in [agent.yaml](../examples/agent.yaml). Docker and Helm continue to use the full build.
+
+独立版按下方命令重命名并赋予执行权限。可直接启动，也可保留对应的 `agent` 或 `relay` 子命令。独立版支持 `key`、`version` 和 `validate`，校验默认使用本机角色。完整版命令不变。`init` 和 [agent.yaml](../examples/agent.yaml) 中调用的 stdio 示例 `demo` 需要完整版。Docker 和 Helm 仍使用完整版。
+
+```sh
+./mcp-tunnel-agent validate -config agent.yaml
+./mcp-tunnel-agent -config agent.yaml
+
+./mcp-tunnel-relay validate -config relay.yaml
+./mcp-tunnel-relay -config relay.yaml
+```
+
+### From source · 源码构建
+
+Agent requires only Go. Full and Relay builds also require Node.js 24 and npm at build time. Choose one build tag at most. Run the relevant commands from the repository root.
+
+构建 Agent 只需要 Go。构建完整版和 Relay 还需 Node.js 24 和 npm。在仓库根目录选择对应命令，两个构建标签互斥。
+
+```sh
+# Agent
+go build -tags agentonly -o mcp-tunnel-agent .
+
+# Relay
+go generate -tags relayonly ./...
+go build -tags relayonly -o mcp-tunnel-relay .
+```
+
+On Linux, use `./scripts/build.sh` for the full build or pass `agent`, `relay` or `all`. Only the selected binaries are listed in `bin/SHA256SUMS`. Files from earlier runs remain in `bin/`.
+
+Linux 跨平台构建默认执行 `./scripts/build.sh` 生成完整版。可加参数 `agent`、`relay` 或 `all`。`bin/SHA256SUMS` 只包含本次选择的程序，之前构建的其他文件仍保留在 `bin/`。
+
 ## Docker Compose · 本地构建
 
 On Linux, install Go, Node.js 24 and npm. Run `./scripts/build.sh` to generate the frontend once with `go generate ./...` and compile six CGO-free binaries with checksums. The runtime image needs no Node.js. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. Tags such as `v1.0.0-rc.1` create a pre-release and never replace Latest. Only the Docker tag replaces `+` with `_`, so `v1.0.0+build-42` publishes `v1.0.0_build-42` and keeps the original GitHub Release tag. The development tag moves, so use a digest for reproducible deployments.

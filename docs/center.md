@@ -36,7 +36,14 @@ The center only reads Relay state. Imported files and new credentials stay in th
 
 The browser checks common formats. Validate **complete** files with the actual environment and referenced files before deployment.
 
+The connection check shows standalone Agent commands first. Expand the full, Windows or Docker instructions as needed. Both versions use the same configuration. See [builds](deployment.md#builds).
+
 ```sh
+# Standalone / 独立版
+./mcp-tunnel-relay validate -config relay.yaml
+./mcp-tunnel-agent validate -config agent.yaml
+
+# Full / 完整版
 mcp-tunnel validate -mode relay -config relay.yaml
 mcp-tunnel validate -mode agent -config agent.yaml
 ```

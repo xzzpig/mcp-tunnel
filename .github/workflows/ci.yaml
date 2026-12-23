@@ -23,6 +23,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Verify Agent before generating any web assets
+        run: |
+          go vet -tags agentonly ./...
+          go test -race -tags agentonly ./...
+          go build -tags agentonly -o "$RUNNER_TEMP/agent" .
+          if go build -tags agentonly,relayonly . 2> "$RUNNER_TEMP/conflict"; then exit 1; fi
+          grep -q agentonly_and_relayonly_are_mutually_exclusive "$RUNNER_TEMP/conflict"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -31,6 +38,7 @@ jobs:
       - name: Generate embedded frontend
         run: go generate ./...
       - run: go vet ./... && go test -race ./...
+      - run: go vet -tags relayonly ./... && go test -race -tags relayonly ./...
       - uses: azure/setup-helm@v4
         with:
           version: v3.17.3
@@ -38,7 +46,11 @@ jobs:
         shell: bash
       - name: Test Helm OCI versions and retention locally
         run: ./scripts/test-chart.sh
-      - run: ./scripts/build.sh --skip-generate
+      - name: Build all variants and test interoperability
+        run: |
+          ./scripts/build.sh all --skip-generate
+          (cd bin && test "$(wc -l < SHA256SUMS)" -eq 14 && sha256sum -c SHA256SUMS)
+          MCP_TUNNEL_BIN_DIR=bin go test -count=1 -run '^TestBuildModes$' ./...
       - name: Test Helm values, configuration generator and batch controls
         env:
           URL_PARITY: ${{ inputs.url_parity }}

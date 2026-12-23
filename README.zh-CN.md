@@ -10,7 +10,7 @@
 
 让外网 MCP 客户端访问内网的工具、资源和提示词。内网 Agent 主动建立到自托管 Relay 的 WebSocket 连接，客户端通过 HTTPS 使用标准 Streamable HTTP。内网无需开放入站端口。
 
-同一个 Go 二进制文件可运行任一角色。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。 可直接配置 `mcpServers`，也可[从现有 `.mcp.json` 选择服务](docs/configuration.zh-CN.md#agent)。
+完整版可运行任一角色。内网设备可使用[独立 Agent](docs/deployment.md#builds)，无需附带 Relay 和前端。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。 可直接配置 `mcpServers`，也可[从现有 `.mcp.json` 选择服务](docs/configuration.zh-CN.md#agent)。
 
 [快速开始](docs/quickstart.zh-CN.md) · [配置中心](docs/center.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [Helm 安装（OCI）](docs/deployment.md#kubernetes) · [运维与 API](docs/operations.md)
 
@@ -22,7 +22,7 @@
 
 ## 本机体验
 
-项目处于开发阶段。从成功的 [dev 构建](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 下载 `mcp-tunnel-binaries`，选择对应平台的文件，重命名为 `mcp-tunnel` 并赋予执行权限。
+项目处于开发阶段。从成功的 [dev 构建](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 下载 `mcp-tunnel-binaries`，选择对应平台的完整版 `mcp-tunnel-<os>-<arch>`，重命名为 `mcp-tunnel` 并赋予执行权限。
 
 ```sh
 # 终端 1

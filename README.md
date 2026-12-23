@@ -10,7 +10,7 @@ English · [简体中文](README.zh-CN.md)
 
 Connect MCP clients to tools, resources and prompts on private networks. The Agent opens an outbound WebSocket to your Relay. Clients use Streamable HTTP over HTTPS without installing tunnel software.
 
-One Go binary runs either role. The Relay supports a read-only filesystem and needs no database. The Agent connects to stdio, Streamable HTTP and legacy SSE servers. Define `mcpServers` inline or [select services from an existing `.mcp.json`](docs/configuration.md#agent).
+The full binary runs either role. Private devices can use the [standalone Agent](docs/deployment.md#builds) without the Relay or web console. The Relay supports a read-only filesystem and needs no database. The Agent connects to stdio, Streamable HTTP and legacy SSE servers. Define `mcpServers` inline or [select services from an existing `.mcp.json`](docs/configuration.md#agent).
 
 [Quick start](docs/quickstart.md) · [Configuration center](docs/center.md) · [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Helm (OCI)](docs/deployment.md#kubernetes) · [Operations & API](docs/operations.md)
 
@@ -22,7 +22,7 @@ Enable Ingress and omit `paths` to serve the console at `https://<host>/` and MC
 
 ## Try it locally
 
-MCP Tunnel is in development. Download `mcp-tunnel-binaries` from a successful [dev build](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). Rename your platform’s executable to `mcp-tunnel` and make it executable.
+MCP Tunnel is in development. Download `mcp-tunnel-binaries` from a successful [dev build](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). Rename the full executable for your platform (`mcp-tunnel-<os>-<arch>`) to `mcp-tunnel` and make it executable.
 
 ```sh
 # Terminal 1

@@ -319,15 +319,32 @@ const result = computed(() => {
                   : '设备在线 · ' + registered.length + ' 个服务'
           }}
         </p>
+        <strong>Agent 独立版 · Linux / macOS</strong>
         <pre>
-mcp-tunnel validate -mode agent -config agent.yaml
-mcp-tunnel agent -config agent.yaml</pre
+./mcp-tunnel-agent validate -config agent.yaml
+./mcp-tunnel-agent -config agent.yaml</pre
         >
         <details>
-          <summary>Windows / Docker 启动命令</summary>
+          <summary>完整版启动命令</summary>
           <pre>
-.\mcp-tunnel.exe agent -config agent.yaml
-
+mcp-tunnel validate -mode agent -config agent.yaml
+mcp-tunnel agent -config agent.yaml</pre
+          >
+        </details>
+        <details>
+          <summary>Windows 启动命令</summary>
+          <pre>
+.\mcp-tunnel-agent.exe validate -config agent.yaml
+.\mcp-tunnel-agent.exe -config agent.yaml</pre
+          >
+          <small>使用完整版时执行下方命令。</small>
+          <pre>
+.\mcp-tunnel.exe agent -config agent.yaml</pre
+          >
+        </details>
+        <details>
+          <summary>Docker 启动命令</summary>
+          <pre>
 docker run --rm -v "$PWD:/config:ro" ghcr.io/xzzpig/mcp-tunnel:dev agent -config /config/agent.yaml</pre
           >
           <small>只挂载专用配置目录。容器需包含 stdio 命令所需的可执行文件。</small>

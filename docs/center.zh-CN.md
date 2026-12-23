@@ -36,7 +36,14 @@
 
 浏览器只检查常见格式。部署前，在目标环境中对**完整文件**执行校验，确保引用文件和环境变量可用。
 
+「接入检查」默认显示独立 Agent 命令，展开可查看完整版、Windows 和 Docker 命令。两种版本使用相同配置。详见[构建选择](deployment.md#builds)。
+
 ```sh
+# Standalone / 独立版
+./mcp-tunnel-relay validate -config relay.yaml
+./mcp-tunnel-agent validate -config agent.yaml
+
+# Full / 完整版
 mcp-tunnel validate -mode relay -config relay.yaml
 mcp-tunnel validate -mode agent -config agent.yaml
 ```

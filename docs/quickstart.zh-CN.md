@@ -12,9 +12,9 @@ flowchart LR
 
 ## 获取开发版
 
-当前 `dev` 分支为 `1.0.0-rc.1` 开发版。在 [Actions](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 成功运行的记录中下载 `mcp-tunnel-binaries` 构建产物。按系统选择 linux、darwin（macOS）或 windows，按 CPU 选择 amd64（Intel/AMD）或 arm64（含 Apple Silicon）。将文件重命名为 `mcp-tunnel` 或 `mcp-tunnel.exe`，Unix 系统执行 `chmod +x ./mcp-tunnel`。
+当前 `dev` 分支为 `1.0.0-rc.1` 开发版。在 [Actions](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 成功运行的记录中下载 `mcp-tunnel-binaries` 构建产物。本机演示选择完整版 `mcp-tunnel-<os>-<arch>`。按系统选择 linux、darwin（macOS）或 windows，按 CPU 选择 amd64（Intel/AMD）或 arm64（含 Apple Silicon）。将文件重命名为 `mcp-tunnel` 或 `mcp-tunnel.exe`，Unix 系统执行 `chmod +x ./mcp-tunnel`。
 
-从源码构建时，请使用 [go.mod](../go.mod) 指定的 Go 版本，并安装 Node.js 24 和 npm。首次构建或前端更新后先生成资源。预编译程序运行时无需 Node.js。Windows 用户请将输出文件名改为 `mcp-tunnel.exe`。
+从源码构建完整版时，请使用 [go.mod](../go.mod) 指定的 Go 版本，并安装 Node.js 24 和 npm。首次构建或前端更新后先生成资源。预编译程序运行时无需 Node.js。Windows 用户请将输出文件名改为 `mcp-tunnel.exe`。
 
 ```sh
 git clone --branch dev https://github.com/xzzpig/mcp-tunnel.git
@@ -63,11 +63,11 @@ go build -o mcp-tunnel .
 
 1. 在登录页点击「本地生成配置」或在管理台点击「初始化网关」。确认设备能访问预填的 Relay 地址。通过端口转发打开时，将回环地址换成设备能访问的 HTTPS 地址。填写设备、客户端和服务名，选 HTTP、SSE、stdio 或引用已有 `.mcp.json`。
 2. 把 `relay.yaml` 以只读方式挂载给 Relay，将 `agent.yaml` 交给内网设备。也可用 `mcp-tunnel key` 分别生成密钥，参考 [Relay](../examples/relay.yaml) 与 [Agent](../examples/agent.yaml) 示例配置。两端设备名和设备密钥必须一致，MCP 客户端仅使用自己的 token。
-3. 在内网设备上执行以下命令。
+3. 内网设备推荐下载[独立 Agent](deployment.md#builds)，重命名为 `mcp-tunnel-agent` 并赋予执行权限。以下命令适用于独立版。使用完整版时保留上文的 `agent` 子命令，并在校验时指定 `-mode agent`。
 
 ```sh
-./mcp-tunnel validate -mode agent -config agent.yaml
-./mcp-tunnel agent -config agent.yaml
+./mcp-tunnel-agent validate -config agent.yaml
+./mcp-tunnel-agent -config agent.yaml
 ```
 
 设备、客户端、权限和分组统一在文件中管理。两端每 3 秒检查配置，加载失败保留旧值。管理台支持查看状态、启停服务和手动重载。详见[部署](deployment.md)与[热重载](operations.md)。

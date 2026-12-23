@@ -203,6 +203,7 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
 <option value="stdio">stdio · 本地命令</option><option value="include">引用 .mcp.json</option>
 </select></label></div>
 <div id="stdioFields" hidden>
+<small>示例命令需要完整版提供的 demo 子命令。接入实际服务时，请填写该服务的命令和参数。</small>
 <label>可执行文件<input id="command" value="./mcp-tunnel"></label>
 <label>参数（JSON 字符串数组）<input id="args" value='["demo"]'></label>
 <label>环境变量（可选，JSON 对象）<input id="env" placeholder='{"MODE":"local"}'></label></div>

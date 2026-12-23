@@ -17,13 +17,26 @@ Add regression tests for changed behavior. Keep configuration examples, the edit
 
 ### Configuration center / 配置中心
 
-Install Node.js 24 with npm for source builds. Run `go generate ./...` from the repository root after checkout and whenever the frontend or lockfile changes. It installs locked dependencies with `npm ci`, checks TypeScript and builds the assets embedded by Go. Commit the sources and lockfile. Git ignores `web/node_modules/` and `web/dist/`.
+Install Node.js 24 with npm for full and Relay builds. Run `go generate ./...` from the repository root after checkout and whenever the frontend or lockfile changes. It installs locked dependencies with `npm ci`, checks TypeScript and builds the assets embedded by Go. Commit the sources and lockfile. Git ignores `web/node_modules/` and `web/dist/`.
 
-源码构建需要 Node.js 24 和 npm。首次检出、修改前端或更新锁文件后，在仓库根目录执行 `go generate ./...`。它按锁文件安装依赖，检查 TypeScript，再生成供 Go 嵌入的资源。只提交源码和锁文件，生成目录由 Git 忽略。
+完整版和 Relay 源码构建需要 Node.js 24 和 npm。首次检出、修改前端或更新锁文件后，在仓库根目录执行 `go generate ./...`。它按锁文件安装依赖，检查 TypeScript，再生成供 Go 嵌入的资源。只提交源码和锁文件，生成目录由 Git 忽略。
 
 `go build`, `go test` and `go vet` do not run generators automatically. On Linux, `./scripts/build.sh` generates once for all six targets. CI passes `--skip-generate` to reuse the assets it already tested.
 
 `go build`、`go test` 和 `go vet` 不会自动生成资源。Linux 跨平台脚本 `./scripts/build.sh` 只生成一次前端。CI 先生成并测试，再通过 `--skip-generate` 复用同一份资源。
+
+### Build matrix / 构建矩阵
+
+On Linux, verify the [build variants](docs/deployment.md#builds) and all four Relay/Agent pairings. Run the Agent checks before generating web assets on a fresh checkout.
+
+在 Linux 上验证各构建版本和四种 Relay、Agent 组合。新检出的项目可先验证 Agent，再生成前端。
+
+```sh
+go test -race -tags agentonly ./...
+./scripts/build.sh all
+go test -race -tags relayonly ./...
+MCP_TUNNEL_BIN_DIR=bin go test -count=1 -run '^TestBuildModes$' ./...
+```
 
 ### Console tests / 管理台测试
 

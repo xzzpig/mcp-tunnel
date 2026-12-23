@@ -46,6 +46,11 @@ def test(p):
     p.goto(url)
     p.click("#offlineCenter")
     p.fill("#newDevice", "laptop")
+    commands = p.locator("#center .panel").filter(has_text="接入检查").last
+    for command in ("./mcp-tunnel-agent validate -config agent.yaml", "./mcp-tunnel-agent -config agent.yaml",
+                    r".\mcp-tunnel-agent.exe -config agent.yaml", "mcp-tunnel agent -config agent.yaml",
+                    "ghcr.io/xzzpig/mcp-tunnel:dev agent -config /config/agent.yaml"):
+        assert command in commands.text_content(), command
     agent = validate("agent.yaml", artifact("agent.yaml"))
     patch = yaml.safe_load(artifact("relay.patch.yaml"))
     assert patch == {"agents": {"laptop": agent["token"]}}

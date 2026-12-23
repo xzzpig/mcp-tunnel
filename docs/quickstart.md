@@ -12,9 +12,9 @@ flowchart LR
 
 ## Get the development build
 
-The `dev` branch tracks `1.0.0-rc.1`. Get the matching binary from the `mcp-tunnel-binaries` artifact of a successful [Actions run](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). Choose linux, darwin (macOS) or windows and amd64 (Intel/AMD) or arm64 (including Apple Silicon). Rename it to `mcp-tunnel` or `mcp-tunnel.exe`. On Unix, run `chmod +x ./mcp-tunnel`.
+The `dev` branch tracks `1.0.0-rc.1`. Get the matching binary from the `mcp-tunnel-binaries` artifact of a successful [Actions run](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). For the demo, select the full binary `mcp-tunnel-<os>-<arch>`. Choose linux, darwin (macOS) or windows and amd64 (Intel/AMD) or arm64 (including Apple Silicon). Rename it to `mcp-tunnel` or `mcp-tunnel.exe`. On Unix, run `chmod +x ./mcp-tunnel`.
 
-To build from source, install the Go version in [go.mod](../go.mod), Node.js 24 and npm. Generate assets before the first build and after frontend changes. Prebuilt binaries run without Node.js. On Windows use `mcp-tunnel.exe` as the output filename.
+To build the full version from source, install the Go version in [go.mod](../go.mod), Node.js 24 and npm. Generate assets before the first build and after frontend changes. Prebuilt binaries run without Node.js. On Windows use `mcp-tunnel.exe` as the output filename.
 
 ```sh
 git clone --branch dev https://github.com/xzzpig/mcp-tunnel.git
@@ -63,11 +63,11 @@ Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws
 
 1. Select **本地生成配置** below the login form or **初始化网关** on the dashboard. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
-3. On the private device run the following commands.
+3. Download the [standalone Agent](deployment.md#builds), rename it to `mcp-tunnel-agent` and make it executable. With the full binary, keep the `agent` subcommand as above and use `validate -mode agent`.
 
 ```sh
-./mcp-tunnel validate -mode agent -config agent.yaml
-./mcp-tunnel agent -config agent.yaml
+./mcp-tunnel-agent validate -config agent.yaml
+./mcp-tunnel-agent -config agent.yaml
 ```
 
 Manage devices, clients, grants and groups in the file. Both roles poll every three seconds and keep the previous configuration on failure. The console shows status and supports runtime service controls and manual reload. See [deployment](deployment.md) and [reload behavior](operations.md).
