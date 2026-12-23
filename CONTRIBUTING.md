@@ -14,6 +14,18 @@ Add regression tests for changed behavior. Keep configuration examples, the edit
 
 请基于 `dev` 开发并向该分支提交 PR。行为变更应有测试覆盖，配置变更请同步中英文文档、示例与 Schema。
 
+### Configuration center / 配置中心
+
+The Go binary embeds the checked-in `web/dist` assets. Only frontend changes require Node.js 24. Build and commit the output alongside source changes. CI checks the generated files.
+
+Go 使用仓库内预构建的静态资源。仅修改配置中心时需 Node.js 24，请将源码与构建产物一并提交。
+
+```sh
+npm ci --prefix web
+npm run build --prefix web
+go build -o mcp-tunnel .
+```
+
 ### Console tests / 管理台测试
 
 After building, run these commands in a Python virtual environment with Chromium or Google Chrome installed. Set `CHROME_BIN` if the browser is outside your PATH. The test uses a local mock for batch actions and the compiled CLI to validate generated files.
@@ -21,7 +33,8 @@ After building, run these commands in a Python virtual environment with Chromium
 构建后，在安装了 Chromium 或 Google Chrome 的环境中用 Python 虚拟环境运行以下命令。浏览器不在 PATH 时可设置 `CHROME_BIN`。测试在本地模拟批量操作，并使用编译出的 CLI 校验生成的配置。
 
 ```sh
-python -m pip install playwright==1.56.0
+python -m pip install playwright==1.56.0 PyYAML==6.0.2
+python scripts/test_center.py ./mcp-tunnel
 python scripts/test_console.py ./mcp-tunnel
 ```
 

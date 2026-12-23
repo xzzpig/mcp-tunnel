@@ -60,7 +60,7 @@ Rules use `device/service/originalTool`. A single `*` matches a whole segment. T
 
 Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. To keep the console, management API and metrics private, set [explicit Ingress paths](deployment.md#kubernetes).
 
-1. Select **本地生成配置** below the login form or at the top of the dashboard. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
+1. Select **本地生成配置** below the login form or **初始化网关** on the dashboard. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
 3. On the private device run the following commands.
 
@@ -70,6 +70,8 @@ Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws
 ```
 
 Manage devices, clients, grants and groups in the file. Both roles poll every three seconds and keep the previous configuration on failure. The console shows status and supports runtime service controls and manual reload. See [deployment](deployment.md) and [reload behavior](operations.md).
+
+For existing deployments, use the [configuration center](center.md) to select live tools and merge changes into original files.
 
 ### Configure multiple services
 

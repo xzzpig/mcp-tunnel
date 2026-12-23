@@ -12,7 +12,7 @@ Connect MCP clients to tools, resources and prompts on private networks. The Age
 
 One Go binary runs either role. The Relay supports a read-only filesystem and needs no database. The Agent connects to stdio, Streamable HTTP and legacy SSE servers. Define `mcpServers` inline or [select services from an existing `.mcp.json`](docs/configuration.md#agent).
 
-[Quick start](docs/quickstart.md) · [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Helm (OCI)](docs/deployment.md#kubernetes) · [Operations & API](docs/operations.md)
+[Quick start](docs/quickstart.md) · [Configuration center](docs/center.md) · [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Helm (OCI)](docs/deployment.md#kubernetes) · [Operations & API](docs/operations.md)
 
 [Helm values example](deploy/chart/values.example.yaml) · Use `config` to let Helm create the Relay Secret or `existingSecret` to reference one.
 

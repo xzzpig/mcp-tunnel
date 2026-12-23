@@ -356,6 +356,9 @@ if __name__ == "__main__":
         page.set_default_timeout(5000)
         page.route("**/*", lambda route: route.abort())
         page.route("http://127.0.0.1/", lambda route: route.fulfill(content_type="text/html", body=html))
+        for ext in ("js", "css"):
+            asset = Path(__file__).resolve().parents[1] / "web" / "dist" / ("center." + ext)
+            page.route("http://127.0.0.1/center." + ext, lambda route, request, path=asset: route.fulfill(path=path))
         page.goto("http://127.0.0.1/")
         check_session_and_builder(page, binary, Path(tmp))
         if args.url_parity:

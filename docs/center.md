@@ -1,0 +1,42 @@
+# Configuration center
+
+[Home](../README.md) · [简体中文](center.zh-CN.md) · [Configuration](configuration.md) · [Deployment](deployment.md)
+
+Open **配置中心** in the console sidebar. Signed-in users start with the current catalog, grants, groups and aliases. Use **同步目录** to refresh. The login page also offers a local mode for manual input and file imports. For a first deployment, **初始化网关** generates matching Relay, Agent and client files.
+
+The center only reads Relay state. Imported files and new credentials stay in the page. Switching tasks keeps the forms, but each task exports its own change. Leaving, refreshing, starting initialization or importing resets drafts. For successive edits, export the updated file and import it as the next baseline.
+
+## Client access
+
+1. Open **客户端权限** and create or select a client. Copying another client's permissions copies only rules. Editing keeps the existing token unless you choose rotation.
+2. Search devices, services, names, aliases or descriptions. Expand **详情** for the input schema. Checking tools individually or selecting all visible matches creates exact grants on original names.
+3. Choose **全部及未来工具** only to grant future tools too. Select resources and prompts separately. Removing an exact rule cannot cancel a wildcard. Add rules manually for offline devices.
+4. Review additions, removals and effective online tools. Deploy the Relay changes before sharing the client file. Rotation invalidates the old token.
+
+![Client permissions](images/policies.png)
+
+**虚拟分组** uses the same controls. Choose a client to preview the intersection of grants and group filters. The group URL is `/mcp/groups/<name>`. Groups do not extend client permissions. The preview reflects currently available tools only.
+
+## Devices and services
+
+1. **接入新设备** creates a device key and Agent file. Enter a unique device name and an HTTPS address reachable from that device. Replace a forwarded loopback URL. Add services now or later.
+2. **添加服务** targets an existing device. Configure HTTP or SSE headers, stdio commands, arguments, environment and working directory. Tune timeouts, concurrency and callbacks. Enable callbacks only for trusted services.
+3. Import or paste a trusted `.mcp.json`. Select services to reference via `include.only` using the path on the Agent host, or copy definitions into `mcpServers`.
+4. Deploy the Relay changes, validate and start the Agent. Optional connection checks run every five seconds until you leave the task. Grant access after registration.
+
+![Device setup](images/devices.png)
+
+## Update and export
+
+- **网关设置** edits aliases, listener, OIDC settings, user rules and credentials. Listener changes need a restart. Removing entries requires the original file and leaves related rules intact.
+- Relay does not return original credentials or Agent commands and environment. Without the original file, edits to an existing deployment produce `relay.patch.yaml` or `agent.patch.yaml`. Merge map entries, replace edited grant lists and append include entries. **Never deploy a patch as a complete file.**
+- Import the original Relay or Agent YAML / JSON to export a merged file. Check for differences from the running deployment first. Serialization drops comments. Protect files and clipboard contents as plaintext credentials.
+- Merge Relay values under Helm's `config`, or use the Relay file directly under `existingSecretKey` in an external Secret. Import only the original Relay file, not a Helm values file or Kubernetes manifest.
+- **连接配置** selects the root, device, service or group route. Claude Code, Cursor and generic HTTP JSON use `mcpServers`. VS Code uses `servers`. Codex gets a TOML snippet. Enter an existing token or set `MCP_TUNNEL_TOKEN`. Check variable syntax and file locations for your client. Merge into any existing client configuration.
+
+The browser checks common formats. Validate **complete** files with the actual environment and referenced files before deployment.
+
+```sh
+mcp-tunnel validate -mode relay -config relay.yaml
+mcp-tunnel validate -mode agent -config agent.yaml
+```

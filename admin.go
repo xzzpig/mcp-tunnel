@@ -21,6 +21,12 @@ import (
 //go:embed admin.html
 var page []byte
 
+//go:embed web/dist/center.js
+var centerJS []byte
+
+//go:embed web/dist/center.css
+var centerCSS []byte
+
 func newRelay(ctx context.Context, path string) (*Relay, error) {
 	r := &Relay{path: path, devices: map[string]*device{}, views: map[string]*view{}}
 	if e := r.reload(ctx); e != nil {
@@ -144,7 +150,15 @@ func (r *Relay) dashboard() map[string]any {
 	for n, g := range r.cfg.Groups {
 		groups[n] = map[string]any{"allow": g}
 	}
-	return map[string]any{"users": r.cfg.OIDC.Users, "aliases": r.cfg.Aliases, "agents": agents, "clients": clients, "groups": groups, "calls": r.calls.Load(), "failed": r.failed.Load(), "inflight": r.inflight.Load(), "logs": slices.Clone(r.audit)}
+	// Explicit projection only. Never serialize Config or credential digests.
+	return map[string]any{
+		"listen": r.cfg.Listen,
+		"oidc":   map[string]string{"issuer": r.cfg.OIDC.Issuer, "public": r.cfg.OIDC.Public, "audience": r.cfg.OIDC.Audience},
+		"users":  r.cfg.OIDC.Users, "aliases": r.cfg.Aliases,
+		"agents": agents, "clients": clients, "groups": groups,
+		"calls": r.calls.Load(), "failed": r.failed.Load(),
+		"inflight": r.inflight.Load(), "logs": slices.Clone(r.audit),
+	}
 }
 
 func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
@@ -336,9 +350,17 @@ func (r *Relay) handler() http.Handler {
 		}
 		reply(w, map[string]any{"resource": strings.TrimSuffix(o.Public, "/") + "/mcp", "authorization_servers": []string{o.Issuer}})
 	})
+	m.HandleFunc("GET /center.js", func(w http.ResponseWriter, q *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write(centerJS)
+	})
+	m.HandleFunc("GET /center.css", func(w http.ResponseWriter, q *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(centerCSS)
+	})
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, q *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 		w.Write(page)
 	})
 	return m

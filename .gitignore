@@ -8,3 +8,4 @@
 .env
 /mcp-tunnel.local/
 /config/
+/web/node_modules/

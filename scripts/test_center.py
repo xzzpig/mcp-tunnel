@@ -1,0 +1,150 @@
+"""Browser checks against the embedded, read-only Relay. Validate exported files with Go."""
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+import yaml
+
+binary = Path(sys.argv[1]).resolve()
+
+
+def validate(name, text):
+    path = root / name
+    path.write_text(text)
+    subprocess.run([binary, "validate", "-mode", name.split(".")[0], "-config", path],
+                   check=True, stdout=subprocess.DEVNULL)
+    return yaml.safe_load(text)
+
+
+def test(p):
+    errors, writes = [], []
+    p.on("pageerror", lambda err: errors.append(str(err)))
+    p.on("request", lambda req: writes.append(req.method) if req.method != "GET" or not req.url.startswith(url + "/") else None)
+    p.set_default_timeout(4000)
+
+    def task(t):
+        p.click(f'[data-task="{t}"]')
+
+    def artifact(name):
+        if not p.locator(".preview pre").count():
+            p.get_by_text("查看明文", exact=True).click()
+        return p.locator(f'pre[data-file="{name}"]').text_content()
+
+    def load(kind, config):
+        p.get_by_text("导入配置", exact=True).click()
+        p.select_option(".import select", kind)
+        p.fill(".import textarea", yaml.safe_dump(config))
+        p.get_by_text("载入本地草稿").click()
+
+    p.goto(url)
+    p.click("#offlineCenter")
+    p.fill("#newDevice", "laptop")
+    agent = validate("agent.yaml", artifact("agent.yaml"))
+    patch = yaml.safe_load(artifact("relay.patch.yaml"))
+    assert patch == {"agents": {"laptop": agent["token"]}}
+    p.fill('input[placeholder="filesystem"]', "search")
+    p.fill('input[placeholder^="http://127"]', "http://localhost:8010/mcp")
+    p.get_by_text("添加请求头").click()
+    p.fill('[aria-label="请求头1"]', "X-Example")
+    p.fill('[aria-label="请求头值1"]', "hello")
+    agent = validate("agent.yaml", artifact("agent.yaml"))
+    assert agent["mcpServers"]["search"]["headers"]["X-Example"] == "hello"
+    p.get_by_text("返回登录").click()
+    p.fill("#key", config["admin"])
+    p.click("#login button")
+    p.click("#onlineCenter")
+    p.fill("#policyName", "tester")
+    p.select_option("#copyPolicy", "assistant")
+    rules = yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["tester"]
+    assert rules["token"] != config["clients"]["assistant"]["token"]
+    assert rules["allow"] == config["clients"]["assistant"]["allow"]
+    assert json.loads(artifact(".mcp.json"))["mcpServers"]["tester"]["headers"]["Authorization"] == "Bearer " + rules["token"]
+    p.select_option("#editPolicy", "assistant")
+    assert "token" not in yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["assistant"]
+
+    def catalog(route):
+        snapshot = route.fetch().json()
+        snapshot["agents"]["home"] = {"online": True, "services": {
+            "demo": {"Status": "online", "Tools": [{"name": "hello"}, {"name": "other"}]}}}
+        route.fulfill(json=snapshot)
+
+    p.route("**/api", catalog)
+    p.get_by_text("同步目录").click()
+    p.check('[value="home/demo/other"]')
+    p.check('[value="home/demo/@resources"]')
+    assert "home/demo/*" not in artifact("relay.patch.yaml")
+    assert "home/demo/other" in artifact("relay.patch.yaml")
+    task("group")
+    p.fill("#policyName", "dev")
+    p.check('[value="home/demo/*"]')
+    p.select_option(".columns .stack .panel select", "assistant")
+    assert p.locator(".columns .stack .panel:not(.preview) code").all_text_contents()[0].strip() == "home__demo__hello"
+    assert yaml.safe_load(artifact("relay.patch.yaml")) == {"groups": {"dev": ["home/demo/*"]}}
+    task("client")
+    assert p.is_checked('[value="home/demo/other"]')
+    load("relay", config)
+    p.select_option("#editPolicy", "assistant")
+    p.check('[value="home/demo/other"]')
+    updated = validate("relay.yaml", artifact("relay.yaml"))
+    assert updated["clients"]["assistant"]["token"] == config["clients"]["assistant"]["token"]
+    assert updated["admin"] == config["admin"] and updated["agents"] == config["agents"]
+    assert "home/demo/other" in updated["clients"]["assistant"]["allow"]
+    task("gateway")
+    p.fill('input[list="toolPaths"]', "home/demo/hello")
+    p.get_by_label("对外别名").fill("greet")
+    assert validate("relay.yaml", artifact("relay.yaml"))["aliases"] == {"home/demo/hello": "greet"}
+    task("connect")
+    for fmt, name in (("VS Code", "mcp.json"), ("Cursor", ".mcp.json"), ("Codex", "config.toml")):
+        p.locator(".columns select").last.select_option(fmt)
+        text = artifact(name)
+        assert "MCP_TUNNEL_TOKEN" in text and config["clients"]["assistant"]["token"] not in text
+    load("agent", agent)
+    p.get_by_text("导入 .mcp.json", exact=True).click()
+    source = {"mcpServers": {"local": {"command": "demo"}, "ignore": {"command": "other"}}}
+    (root / ".mcp.json").write_text(json.dumps(source))
+    p.fill(".branch textarea", json.dumps(source))
+    p.check('[value="local"]')
+    imported = validate("agent.yaml", artifact("agent.yaml"))
+    assert imported["include"][0]["only"] == ["local"]
+    assert imported["mcpServers"] == agent["mcpServers"]
+    p.locator(".branch .check", has_text="引用 Agent").locator("input").uncheck()
+    imported = validate("agent.yaml", artifact("agent.yaml"))
+    assert set(imported["mcpServers"]) == {"search", "local"}
+    p.set_viewport_size({"width": 390, "height": 844})
+    for view in ["device", "service", "client", "group", "gateway", "connect"]:
+        task(view)
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
+    assert not errors and not writes, (errors, writes)
+    assert p.evaluate("Object.keys(sessionStorage)") == ["mcp-tunnel.admin"]
+    p.get_by_text("返回管理台").click()
+    assert not p.locator("#center").inner_text()
+
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    root = Path(tmp)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        listen = "127.0.0.1:" + str(s.getsockname()[1])
+    url = "http://" + listen
+    config = {"listen": listen, "admin": secrets.token_hex(32), "agents": {"home": secrets.token_hex(32)},
+              "clients": {"assistant": {"token": secrets.token_hex(32), "allow": ["home/demo/hello"]}}}
+    original = root / "original.json"
+    original.write_text(json.dumps(config))
+    process = subprocess.Popen([binary, "relay", "-config", original])
+    try:
+        chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
+        browser = pw.chromium.launch(executable_path=chrome)
+        test(browser.new_page())
+        browser.close()
+        assert original.read_text() == json.dumps(config)
+        print("Configuration center passed")
+    finally:
+        process.terminate()
+        process.wait()

@@ -100,7 +100,10 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
  input:not([type=checkbox]),select{font-size:16px}#generate small{white-space:normal}
 }
 </style>
+<link rel="stylesheet" href="/center.css">
+<script defer src="/center.js"></script>
 <body>
+<div id="center" hidden></div>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="logo" viewBox="0 0 36 36" fill="none" stroke="#6fe3d7" stroke-linecap="round" stroke-width="3"><path d="M4 30V16a14 14 0 0 1 28 0v14M11 30V16a7 7 0 0 1 14 0v14M18 23v7"/></symbol>
 </svg>
@@ -132,11 +135,12 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
 </form>
 <hr>
 <button id="generate"><span>本地生成配置<small>无需登录，生成 Relay 和 Agent 配置</small></span></button>
+<button class="openCenter" id="offlineCenter">导入配置或打开配置中心 →</button>
 </div></div></div>
 <section id="console" hidden>
 <aside>
 <div class="brand"><svg><use href="#logo"/></svg>MCP Tunnel</div>
-<nav id="nav"></nav>
+<nav id="nav"></nav><button id="onlineCenter" class="openCenter">配置中心</button>
 <footer><small>Relay · 1.0.0-rc.1</small><button id="logout">退出登录</button></footer>
 </aside>
 <main>
@@ -241,6 +245,7 @@ function remember(value){
  }catch{} // Storage may be disabled. The current page still works.
 }
 function signOut(message=''){
+ closeCenter()
  remember('')
  token=''
  data=null
@@ -249,7 +254,8 @@ function signOut(message=''){
  for(const id of ['body','commands','nav','stats','notice','error'])$(id).replaceChildren()
  $('commands').hidden=$('console').hidden=true
  $('entry').hidden=false
- $('access').append($('generate'))
+ $('access').insertBefore($('generate'),$('offlineCenter'))
+ $('generate').querySelector('span').firstChild.data='本地生成配置'
  $('generate').classList.remove('primary')
  $('key').value=''
  $('loginError').textContent=message
@@ -313,8 +319,9 @@ async function refresh(){
  $('key').value=''
  remember(token)
  $('entry').hidden=true
- $('console').hidden=false
+ $('console').hidden=!$('center').hidden
  $('actions').append($('generate'))
+ $('generate').querySelector('span').firstChild.data='初始化网关'
  $('generate').classList.add('primary')
  $('stamp').textContent='更新于 '+new Date().toLocaleTimeString()
  render()
@@ -494,7 +501,30 @@ function clearOutput(){
 }
 $('draft').oninput=clearOutput
 $('draft').onchange=clearOutput
-$('generate').onclick=()=>{
+let unmount
+function closeCenter(){
+ if(!unmount)return
+ unmount()
+ unmount=null
+ $('center').hidden=true
+ $(data?'console':'entry').hidden=false
+}
+function openCenter(){
+ if(!window.MCPCenter)return fail(Error('配置中心资源未加载，请刷新页面'))
+ $('entry').hidden=$('console').hidden=true
+ $('center').hidden=false
+ const session=token
+ unmount=MCPCenter.open($('center'),{
+ snapshot:data, validateURL:httpAddress, onExit:closeCenter,
+ sync:data?async()=>{const result=await api();if(token===session&&unmount){data=result;render();$('stamp').textContent='更新于 '+new Date().toLocaleTimeString()}return result}:undefined,
+ onInit:()=>{closeCenter();openBuilder()}
+ })
+ window.scrollTo(0,0)
+}
+for(const b of document.querySelectorAll('.openCenter'))b.onclick=openCenter
+icon($('onlineCenter'),'file')
+$('generate').onclick=openBuilder
+function openBuilder(){
  if(httpAddress(location.origin,true))$('relayURL').value=location.origin
  $('builder').showModal()
  $('builder').scrollTop=0

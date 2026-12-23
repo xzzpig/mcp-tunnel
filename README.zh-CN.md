@@ -12,7 +12,7 @@
 
 同一个 Go 二进制文件可运行任一角色。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。 可直接配置 `mcpServers`，也可[从现有 `.mcp.json` 选择服务](docs/configuration.zh-CN.md#agent)。
 
-[快速开始](docs/quickstart.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [Helm 安装（OCI）](docs/deployment.md#kubernetes) · [运维与 API](docs/operations.md)
+[快速开始](docs/quickstart.zh-CN.md) · [配置中心](docs/center.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [Helm 安装（OCI）](docs/deployment.md#kubernetes) · [运维与 API](docs/operations.md)
 
 [Helm 参数示例](deploy/chart/values.example.yaml) · 填写 `config` 即可由 Helm 创建 Relay 配置 Secret，也可用 `existingSecret` 引用已有 Secret。
 

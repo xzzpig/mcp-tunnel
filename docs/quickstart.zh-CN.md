@@ -60,7 +60,7 @@ go build -o mcp-tunnel .
 
 单副本 Relay 放在 HTTPS 入口后，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。如需限制管理台、管理 API 和指标的访问，请[显式配置 Ingress 路径](deployment.md#kubernetes)。
 
-1. 在登录页下方或管理台顶部点击「本地生成配置」。确认设备能访问预填的 Relay 地址。通过端口转发打开时，将回环地址换成设备能访问的 HTTPS 地址。填写设备、客户端和服务名，选 HTTP、SSE、stdio 或引用已有 `.mcp.json`。
+1. 在登录页点击「本地生成配置」或在管理台点击「初始化网关」。确认设备能访问预填的 Relay 地址。通过端口转发打开时，将回环地址换成设备能访问的 HTTPS 地址。填写设备、客户端和服务名，选 HTTP、SSE、stdio 或引用已有 `.mcp.json`。
 2. 把 `relay.yaml` 以只读方式挂载给 Relay，将 `agent.yaml` 交给内网设备。也可用 `mcp-tunnel key` 分别生成密钥，参考 [Relay](../examples/relay.yaml) 与 [Agent](../examples/agent.yaml) 示例配置。两端设备名和设备密钥必须一致，MCP 客户端仅使用自己的 token。
 3. 在内网设备上执行以下命令。
 
@@ -70,6 +70,8 @@ go build -o mcp-tunnel .
 ```
 
 设备、客户端、权限和分组统一在文件中管理。两端每 3 秒检查配置，加载失败保留旧值。管理台支持查看状态、启停服务和手动重载。详见[部署](deployment.md)与[热重载](operations.md)。
+
+已部署网关可在[配置中心](center.zh-CN.md)按在线工具目录分配权限、导入原始文件并导出变更。
 
 ### 配置多个服务
 

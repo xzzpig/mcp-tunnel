@@ -23,6 +23,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check embedded configuration center
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --exit-code --stat -- dist
       - run: go vet ./... && go test -race ./...
       - uses: azure/setup-helm@v4
         with:
@@ -39,6 +48,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/console"
           "$RUNNER_TEMP/console/bin/python" -m pip install playwright==1.56.0 PyYAML==6.0.2
           "$RUNNER_TEMP/console/bin/python" scripts/test_chart.py ./bin/mcp-tunnel-linux-amd64
+          "$RUNNER_TEMP/console/bin/python" scripts/test_center.py ./bin/mcp-tunnel-linux-amd64
           args=()
           if [[ "$URL_PARITY" == true ]]; then args+=(--url-parity); fi
           "$RUNNER_TEMP/console/bin/python" scripts/test_console.py ./bin/mcp-tunnel-linux-amd64 "${args[@]}"
