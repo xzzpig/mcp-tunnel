@@ -131,13 +131,15 @@ function control(parent,label,action,name,service=''){
  const trigger=button(parent,label,async()=>{
  if(!trigger.isConnected||busy(name,service)||!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
  const box=$('commands')
+ // A refresh can replace the catalog while this request is pending.
+ const targets=service?[service]:Object.keys(data.agents[name]?.services||{})
  if(!box.childElementCount){
  el(box,'strong','操作结果')
  button(box,'关闭',()=>{box.hidden=true})
  }
  box.hidden=false
  for(const row of box.querySelectorAll('.item')){
- if(row.dataset.agent===name&&(!service||!row.dataset.service||row.dataset.service===service))row.remove()
+ if(row.dataset.agent===name&&(!service||row.dataset.service===service))row.remove()
  }
  const pending=commandRow(name,service,action,'处理中')
  const cmd={name,service,action}
@@ -155,7 +157,10 @@ function control(parent,label,action,name,service=''){
  setTimeout(refresh,500)
  }catch(e){
  if(!pending.isConnected)return
- pending.querySelector('span').textContent=labels.unknown
+ if(targets.length){
+ pending.remove()
+ for(const id of targets)commandRow(name,id,action,labels.unknown)
+ }else pending.querySelector('span').textContent=labels.unknown
  fail(e)
  }finally{
  pendingCommands.delete(cmd)
@@ -231,6 +236,12 @@ $('logout').onclick=()=>location.reload()
 $('refresh').onclick=refresh
 $('reload').onclick=async()=>{if(confirm('重载可能断开密钥或权限有变动的连接，继续吗？'))try{await api('/api/config/reload',{});await refresh()}catch(e){fail(e)}}
 const files=$('files')
+function clearOutput(){
+ files.replaceChildren()
+ files.hidden=true
+}
+$('draft').oninput=clearOutput
+$('draft').onchange=clearOutput
 $('generate').onclick=()=>$('builder').showModal()
 $('close').onclick=()=>$('builder').close()
 function transportFields(){
@@ -243,7 +254,7 @@ function transportFields(){
 }
 $('transport').onchange=transportFields
 transportFields()
-$('builder').onclose=()=>{files.replaceChildren();files.hidden=true;$('draft').reset();transportFields()}
+$('builder').onclose=()=>{clearOutput();$('draft').reset();transportFields()}
 function showFile(role,yaml){
  const bar=el(files,'div','','row')
  el(bar,'h3',role+'.yaml')
@@ -294,6 +305,7 @@ function httpAddress(raw,relay){
 }
 $('draft').onsubmit=e=>{
  e.preventDefault()
+ clearOutput()
  const [d,s,c,relay,url]=['device','service','client','relayURL','upstream'].map(id=>$(id).value.trim())
  const mode=$('transport').value
  const exposed=(mode==='include'?$('prefix').value.trim():'')+s
@@ -327,7 +339,6 @@ $('draft').onsubmit=e=>{
   ${q(s)}:
 ${Object.entries(def).map(([k,v])=>'    '+k+': '+q(v)).join('\n')}`
  }
- files.replaceChildren()
  files.hidden=false
  showFile('relay',`listen: "0.0.0.0:3000"
 admin: ${q(key())}

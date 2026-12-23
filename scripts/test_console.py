@@ -83,6 +83,7 @@ def check_control(page):
     calls = []
     held = []
     hold = False
+    fail_batch = False
     syncing = True
     # HTTP status, success flag and actual per-service states must agree.
     invalid = {
@@ -104,7 +105,9 @@ def check_control(page):
             return
         calls.append(path)
         target = path.split("/")[-2]
-        if hold and target in ("b", "d"):
+        if fail_batch and path == "/agents/home/restart":
+            route.abort()
+        elif hold and target in ("b", "d"):
             held.append(route)
         elif path == "/agents/home/restart":
             states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent",
@@ -180,6 +183,41 @@ def check_control(page):
     assert "已入队" in d.inner_text()
     assert batch.is_enabled()
 
+    # A later success for b must not clear d's unknown batch outcome.
+    hold = False
+    fail_batch = True
+    batch.click()
+    d.get_by_text("结果未知", exact=False).wait_for()
+    assert d.locator("button").count() == 0
+    restart("b").click()
+    b.get_by_text("已入队").wait_for()
+    page.click("#refresh")
+    assert "结果未知" in d.inner_text()
+    assert d.locator("button").count() == 0
+
+
+def check_edits(page, binary, directory):
+    page.click("#generate")
+    outputs = page.locator("#files textarea")
+    for selector, value in [("#device", "office"), ("#tools", "ping"),
+                            ("#transport", "sse"), ("#upstream", "https://用户@example.org")]:
+        page.click("#draft button")
+        assert outputs.count() == 2
+        if selector == "#transport":
+            page.select_option(selector, value)
+        else:
+            page.fill(selector, value)
+        assert page.locator("#files").is_hidden(), selector
+        assert page.locator("#files textarea, #files button").count() == 0
+    page.click("#draft button")
+    assert outputs.count() == 0
+    page.fill("#upstream", "https://example.org/sse")
+    page.click("#draft button")
+    pair = validate_pair(outputs, binary, directory)
+    assert "office/demo/ping" in pair["relay"]
+    assert "https://example.org/sse" in pair["agent"]
+    page.click("#close")
+
 
 if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve()
@@ -194,5 +232,6 @@ if __name__ == "__main__":
         page.goto("http://127.0.0.1/")
         check_generator(page, binary, Path(tmp))
         check_control(page)
+        check_edits(page, binary, Path(tmp))
         browser.close()
         print("Console tests passed")
