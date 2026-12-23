@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -167,4 +168,14 @@ func (p *Peer) run(handle func(context.Context, Frame) (any, error)) {
 			handle(p.ctx, f)
 		}
 	}
+}
+
+func invoke[P, R any](ctx context.Context, data json.RawMessage, fn func(context.Context, *P) (*R, error)) (any, error) {
+	var p P
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&p); err != nil {
+		return nil, err
+	}
+	return fn(ctx, &p)
 }

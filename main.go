@@ -1,21 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"context"
-
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
-
+	"runtime"
+	"strings"
 	"syscall"
-	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func main() {
@@ -34,104 +29,51 @@ func main() {
 }
 
 func run() error {
-	if len(os.Args) < 2 {
+	args := os.Args[1:]
+	modeDefault := "relay"
+	if standalone != "" {
+		modeDefault = standalone
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			args = append([]string{standalone}, args...)
+		}
+	}
+	if len(args) == 0 {
 		return errors.New("mcp-tunnel init|relay|agent|validate|demo|key|version")
 	}
-	cmd := os.Args[1]
+	cmd := args[0]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	path := fs.String("config", "mcp-tunnel.yaml", "YAML or JSON file")
-	mode := fs.String("mode", "relay", "role to validate")
-	dir := fs.String("dir", "mcp-tunnel.local", "new private demo directory")
-	fs.Parse(os.Args[2:])
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	mode := fs.String("mode", modeDefault, "role to validate")
+	var dir string
+	if standalone == "" {
+		fs.StringVar(&dir, "dir", "mcp-tunnel.local", "new private demo directory")
+	}
+	fs.Parse(args[1:])
 	switch cmd {
-	case "init":
-		return initDemo(*dir)
-	case "demo":
-		return demoServer().Run(ctx, &mcp.StdioTransport{})
 	case "version":
+		if standalone != "" {
+			fmt.Printf("%s %s %s/%s\n", app.Version, standalone, runtime.GOOS, runtime.GOARCH)
+			return nil
+		}
 		fmt.Println(app.Version)
 		return nil
 	case "key":
 		fmt.Println(secret())
 		return nil
 	case "validate":
+		if standalone != "" && *mode != standalone {
+			return fmt.Errorf("this build only validates %s configurations", standalone)
+		}
 		_, e := load(*path, *mode)
 		if e == nil {
 			fmt.Println("OK")
 		}
 		return e
-	case "agent":
-		return watchAgent(ctx, *path, 3*time.Second)
-	case "relay":
-		r, e := newRelay(ctx, *path)
-		if e != nil {
-			return e
-		}
-		srv := &http.Server{Addr: r.cfg.Listen, Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-		hup := make(chan os.Signal, 1)
-		signal.Notify(hup, syscall.SIGHUP)
-		defer signal.Stop(hup)
-		go r.watchConfig(ctx, hup, 3*time.Second)
-		finished := make(chan struct{})
-		go func() {
-			defer close(finished)
-			<-ctx.Done()
-			r.mu.Lock()
-			for _, d := range r.devices {
-				d.link.stop()
-			}
-			r.invalidate()
-			r.mu.Unlock()
-			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			srv.Shutdown(shutdown)
-		}()
-		slog.Info("listening", "addr", srv.Addr)
-		if e := srv.ListenAndServe(); e != http.ErrServerClosed {
-			return e
-		}
-		<-finished
-		return nil
 	}
-	return errors.New("unknown subcommand")
-}
-
-func watchAgent(ctx context.Context, path string, interval time.Duration) error {
-	c, e := load(path, "agent")
-	if e != nil {
-		return e
+	if standalone != "" && cmd != standalone {
+		return fmt.Errorf("expected %s, validate, key or version", standalone)
 	}
-	tunnel := new(agentTunnel)
-	for ctx.Err() == nil {
-		child, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func(t *agentTunnel, c Config) { defer close(done); t.run(child, c) }(tunnel, c)
-		tick := time.NewTicker(interval)
-	loop:
-		for {
-			select {
-			case <-ctx.Done():
-				break loop
-			case <-tick.C:
-				next, e := load(path, "agent")
-				if e != nil {
-					slog.Warn("invalid agent config, keeping current settings")
-					continue
-				}
-				if !bytes.Equal(encode(c), encode(next)) {
-					if c.tunnelURL() != next.tunnelURL() {
-						tunnel = new(agentTunnel)
-					}
-					c = next
-					break loop
-				}
-			}
-		}
-		tick.Stop()
-		cancel()
-		<-done
-	}
-	return nil
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return start(ctx, cmd, *path, dir)
 }

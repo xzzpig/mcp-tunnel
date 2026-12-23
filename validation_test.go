@@ -11,6 +11,13 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
+func must(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
 func TestBaseURLs(t *testing.T) {
 	for _, raw := range []string{"https:gateway.example.org", "https://example.org/a%ZZ", "http://127.1", "https://example.org:", "https://example.org:65536", "https://example.org:0", "https://example.org/a b", "https://@gateway.example.org"} {
 		if endpoint(raw) {

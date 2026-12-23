@@ -1,10 +1,14 @@
+//go:build !agentonly && !relayonly
+
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -44,4 +48,20 @@ func initDemo(dir string) error {
 	}
 	fmt.Println("Created private demo configs in", dir)
 	return nil
+}
+
+const standalone = ""
+
+func start(ctx context.Context, cmd, path, dir string) error {
+	switch cmd {
+	case "init":
+		return initDemo(dir)
+	case "demo":
+		return demoServer().Run(ctx, &mcp.StdioTransport{})
+	case "agent":
+		return watchAgent(ctx, path, 3*time.Second)
+	case "relay":
+		return runRelay(ctx, path)
+	}
+	return errors.New("unknown subcommand")
 }

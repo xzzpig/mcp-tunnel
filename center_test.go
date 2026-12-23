@@ -1,3 +1,5 @@
+//go:build !agentonly && !relayonly
+
 package main
 
 import (

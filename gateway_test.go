@@ -1,3 +1,5 @@
+//go:build !agentonly && !relayonly
+
 package main
 
 import (
@@ -15,13 +17,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-func must(t *testing.T, e error) {
-	t.Helper()
-	if e != nil {
-		t.Fatal(e)
-	}
-}
 
 func waitFor(t *testing.T, fn func() bool) {
 	t.Helper()

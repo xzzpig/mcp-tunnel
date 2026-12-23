@@ -1,3 +1,5 @@
+//go:build !relayonly
+
 package main
 
 import (
@@ -543,16 +545,6 @@ func (a *agentTunnel) reportLoss(p *Peer, key subscriptionKey) {
 	}
 }
 
-func invoke[P, R any](ctx context.Context, data json.RawMessage, fn func(context.Context, *P) (*R, error)) (any, error) {
-	var p P
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	if err := dec.Decode(&p); err != nil {
-		return nil, err
-	}
-	return fn(ctx, &p)
-}
-
 func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 	if f.Kind == "release" {
 		a.lostSubs.Delete(subscriptionKey{f.Service, f.Session})
@@ -735,4 +727,42 @@ func (t *agentTunnel) run(ctx context.Context, c Config) {
 			delay = min(delay*2, 30*time.Second)
 		}
 	}
+}
+
+func watchAgent(ctx context.Context, path string, interval time.Duration) error {
+	c, e := load(path, "agent")
+	if e != nil {
+		return e
+	}
+	tunnel := new(agentTunnel)
+	for ctx.Err() == nil {
+		child, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func(t *agentTunnel, c Config) { defer close(done); t.run(child, c) }(tunnel, c)
+		tick := time.NewTicker(interval)
+	loop:
+		for {
+			select {
+			case <-ctx.Done():
+				break loop
+			case <-tick.C:
+				next, e := load(path, "agent")
+				if e != nil {
+					slog.Warn("invalid agent config, keeping current settings")
+					continue
+				}
+				if !bytes.Equal(encode(c), encode(next)) {
+					if c.tunnelURL() != next.tunnelURL() {
+						tunnel = new(agentTunnel)
+					}
+					c = next
+					break loop
+				}
+			}
+		}
+		tick.Stop()
+		cancel()
+		<-done
+	}
+	return nil
 }

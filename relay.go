@@ -1,3 +1,5 @@
+//go:build !agentonly
+
 package main
 
 import (
@@ -9,10 +11,13 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -730,4 +735,36 @@ func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, 
 		}
 	}
 	return nil, denied
+}
+
+func runRelay(ctx context.Context, path string) error {
+	r, e := newRelay(ctx, path)
+	if e != nil {
+		return e
+	}
+	srv := &http.Server{Addr: r.cfg.Listen, Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go r.watchConfig(ctx, hup, 3*time.Second)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		<-ctx.Done()
+		r.mu.Lock()
+		for _, d := range r.devices {
+			d.link.stop()
+		}
+		r.invalidate()
+		r.mu.Unlock()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+	slog.Info("listening", "addr", srv.Addr)
+	if e := srv.ListenAndServe(); e != http.ErrServerClosed {
+		return e
+	}
+	<-finished
+	return nil
 }
