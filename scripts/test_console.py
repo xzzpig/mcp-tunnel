@@ -76,7 +76,7 @@ def check_generator(page, binary, directory):
                 page.fill("#upstream", url)
                 expected = url
                 valid = case["upstream"]
-            page.click("#draft button")
+            page.click("#build")
             fields = page.locator("#files textarea")
             assert fields.count() == (2 if valid else 0), (mode, url, valid)
             if valid:
@@ -96,12 +96,12 @@ def check_generator(page, binary, directory):
         page.select_option("#transport", mode)
         if mode == "stdio":
             page.fill("#args", '[1]')
-            page.click("#draft button")
+            page.click("#build")
             assert page.locator("#files textarea").count() == 0
             page.fill("#args", '["hello world","--json"]')
         else:
             page.fill("#prefix", "work-")
-        page.click("#draft button")
+        page.click("#build")
         pair = validate_pair(page.locator("#files textarea"), binary, directory)
         if mode == "stdio":
             assert 'args: ["hello world","--json"]' in pair["agent"]
@@ -111,6 +111,95 @@ def check_generator(page, binary, directory):
         page.click("#close")
     page.remove_listener("dialog", dismiss)
     print(f"URL matrix passed ({len(cases)} cases x 3 modes)")
+
+
+def check_session_and_builder(page, binary, directory):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    page.locator("#access #generate").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#generate")
+    assert page.input_value("#relayURL") == "http://127.0.0.1"
+    page.click("#draft details summary")
+    for name, char in [("adminKey", "a"), ("deviceKey", "b"), ("clientKey", "c")]:
+        page.fill("#" + name, char * 32)
+    page.fill("#tools", "")
+    page.check("#resources")
+    page.click("#httpFields summary")
+    page.fill("#headers", '{"X-Test":"ok"}')
+    page.click("#addService")
+    page.click("#build")
+    assert page.locator("#files textarea").count() == 2
+    page.fill("#service", "demo")
+    page.click("#build")
+    assert "重复" in page.inner_text("#draftError")
+    page.fill("#service", "office")
+    page.select_option("#transport", "stdio")
+    page.fill("#env", '{"MODE":"local"}')
+    page.check("#prompts")
+    page.click("#build")
+    pair = validate_pair(page.locator("#files textarea"), binary, directory)
+    assert "home/demo/@resources" in pair["relay"] and "home/office/@prompts" in pair["relay"]
+    assert '"MODE":"local"' in pair["agent"] and '"X-Test":"ok"' in pair["agent"]
+    assert "a"*32 in pair["relay"] and "b"*32 in pair["agent"]
+    assert "a"*32 not in pair["agent"] and "c"*32 not in pair["agent"]
+    client = json.loads(page.inner_text("#files pre"))["mcpServers"]["home"]
+    assert client == {"type": "http", "url": "http://127.0.0.1/mcp",
+                      "headers": {"Authorization": "Bearer " + "c"*32}}
+    assert page.evaluate("document.querySelector('#builder').scrollWidth <= innerWidth")
+    page.click("#close")
+    page.click("#generate")
+    assert page.input_value("#adminKey") == "" and not page.locator("#saved").inner_text()
+    page.click("#close")
+    calls, dialogs = [], []
+    valid = True
+
+    def respond(route):
+        req = route.request
+        if not valid or req.headers.get("authorization") != "Bearer local-test":
+            route.fulfill(status=401)
+        elif req.method == "POST":
+            calls.append(req.url)
+            if len(calls) == 1:
+                route.fulfill(json=True)
+            else:
+                route.fulfill(status=400, body="reload refused")
+        else:
+            route.fulfill(json={"agents": {}, "calls": 0, "inflight": 0, "failed": 0})
+
+    def dialog_seen(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
+
+    page.route("**/api**", respond)
+    page.on("dialog", dialog_seen)
+    page.fill("#key", "local-test")
+    page.click("#login button")
+    page.locator("#console").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.reload()
+    page.locator("#actions #generate").wait_for()
+    page.click("#reload")
+    page.get_by_text("配置已重新加载").wait_for()
+    page.click("#reload")
+    page.get_by_text("配置未通过校验", exact=False).wait_for()
+    assert not dialogs and calls == ["http://127.0.0.1/api/config/reload"] * 2
+    page.click("#logout")
+    page.reload()
+    page.locator("#access #generate").wait_for()
+    assert not page.evaluate("sessionStorage.length || localStorage.length")
+    page.fill("#key", "local-test")
+    page.click("#login button")
+    page.locator("#console").wait_for()
+    valid = False
+    page.click("#refresh")
+    page.locator("#loginError:not(:empty)").wait_for()
+    assert not page.evaluate("sessionStorage.length || localStorage.length")
+    page.remove_listener("dialog", dialog_seen)
+    page.unroute("**/api**", respond)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.reload()
+    print("Session, reload and multi-service generator passed")
 
 
 def check_control(page):
@@ -235,7 +324,7 @@ def check_edits(page, binary, directory):
     outputs = page.locator("#files textarea")
     for selector, value in [("#device", "office"), ("#tools", "ping"),
                             ("#transport", "sse"), ("#upstream", "https://用户@example.org")]:
-        page.click("#draft button")
+        page.click("#build")
         assert outputs.count() == 2
         if selector == "#transport":
             page.select_option(selector, value)
@@ -243,10 +332,10 @@ def check_edits(page, binary, directory):
             page.fill(selector, value)
         assert page.locator("#files").is_hidden(), selector
         assert page.locator("#files textarea, #files button").count() == 0
-    page.click("#draft button")
+    page.click("#build")
     assert outputs.count() == 0
     page.fill("#upstream", "https://example.org/sse")
-    page.click("#draft button")
+    page.click("#build")
     pair = validate_pair(outputs, binary, directory)
     assert "office/demo/ping" in pair["relay"]
     assert "https://example.org/sse" in pair["agent"]
@@ -268,6 +357,7 @@ if __name__ == "__main__":
         page.route("**/*", lambda route: route.abort())
         page.route("http://127.0.0.1/", lambda route: route.fulfill(content_type="text/html", body=html))
         page.goto("http://127.0.0.1/")
+        check_session_and_builder(page, binary, Path(tmp))
         if args.url_parity:
             check_url_parity(page, binary, Path(tmp))
         check_generator(page, binary, Path(tmp))

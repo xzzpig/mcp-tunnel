@@ -4,52 +4,257 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP Tunnel · 管理台</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#172d3b;font:14px/1.6 system-ui,sans-serif}header{background:#112c3a;color:#fff;padding:17px 5vw;display:flex;align-items:center;gap:12px}header b{font-size:18px;letter-spacing:.03em}svg{width:33px;color:#61debd}.tag{font:12px monospace;color:#86e2ce}main{max-width:1150px;margin:32px auto;padding:0 22px}h1,h2,p{margin:0 0 14px}h1{font-size:26px}h2{font-size:17px}small,.hint{color:#587180}button,input,textarea{font:inherit;border-radius:7px;border:1px solid #c7d4da;padding:8px 13px;background:white;color:inherit;max-width:100%}button{cursor:pointer;white-space:nowrap;font-weight:550}button:hover{background:#e5f1f0}.primary,nav button.on{background:#006d60;color:white;border-color:#006d60}.push{margin-left:auto}.panel,article,dialog{background:white;padding:21px;border-radius:12px;border:1px solid #dae4ea;margin-bottom:16px}#login{max-width:420px;margin:14vh auto;padding:32px}#login input,#login button,dialog input,textarea{width:100%;margin:6px 0 14px}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article b{font-size:29px;display:block;font-variant-numeric:tabular-nums}.row,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row h2{margin:0}nav{margin:8px 0 18px}nav button{border-color:transparent;background:none}.pill{color:#087665;background:#def6ed;padding:3px 9px;border-radius:6px}.off{color:#945320;background:#fff0dd}.danger,#error{color:#a43731}.item{border-top:1px solid #e1e9ed;margin-top:15px;padding-top:15px;overflow-wrap:anywhere}.item button{font-size:13px;padding:5px 10px}code,pre{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}pre{background:#f2f6f7;padding:12px}dialog{width:min(470px,92vw);margin:auto;color:inherit}dialog::backdrop{background:#102a3c80}summary{cursor:pointer}#error{margin:12px 0}#stamp{color:#b4c9d6}button:disabled{opacity:.5} [hidden]{display:none!important}
-@media(max-width:650px){#stats{grid-template-columns:1fr 1fr;gap:8px}main{padding:0 12px}article{margin:0;padding:14px}nav{gap:1px}#stamp{display:none}.panel{padding:15px}header{padding:14px}}
-#generate{margin-top:16px}#builder{width:min(720px,95vw)}#builder textarea{font:13px/1.6 monospace;width:100%}#builder label{flex:1;min-width:140px}#builder .row{flex-wrap:wrap}
-#builder select{display:block;width:100%;font:inherit;padding:9px;border:1px solid #b9cbd4;border-radius:7px;background:white}#builder [hidden]{display:none}#builder label{margin:6px 0}
+*{box-sizing:border-box}
+:root{--ink:#17223c;--muted:#61708a;--line:#dfe5ef;--accent:#4056db;--night:#101b37}
+body{margin:0;color:var(--ink);background:#f4f6fb;font:14px/1.6 Inter,"Segoe UI",system-ui,sans-serif}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:18px}h3{font-size:15px}
+small,.hint{color:var(--muted)}small{font-size:13px}
+button,input,select,textarea{font:inherit;color:inherit;border-radius:9px;border:1px solid #d4ddec;background:white;padding:9px 13px;min-width:0;max-width:100%}
+button,summary{cursor:pointer;font-weight:550}button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:background .15s}
+button:hover{background:#eef2ff}button:disabled{opacity:.55;cursor:wait}
+.primary{background:var(--accent);color:white;border-color:transparent}.primary:hover{background:#3146c5}
+:focus-visible{outline:3px solid #96b6ff;outline-offset:2px}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:5px;font-weight:400}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;margin:0}
+label{display:block;font-weight:550;font-size:13px}
+.row,.brand,.check{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.check{gap:6px;font-weight:400}.push{margin-left:auto}
+.icon{width:18px;height:18px;flex:none;vertical-align:middle}
+.brand{font-size:19px;font-weight:680;color:white;letter-spacing:-.4px}
+.brand svg{width:34px;height:34px}
+#entry{min-height:100dvh;display:grid;place-items:center;padding:32px;background:radial-gradient(ellipse at 20% 30%,#e4ebff,transparent 60%),#f6f8fc}
+#gate{width:min(950px,100%);display:grid;grid-template-columns:46% 54%;background:white;border-radius:24px;box-shadow:0 25px 80px #192d6219,0 3px 12px #19305d08;overflow:hidden}
+#art{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at 80% 48%,#25367d,transparent 58%),#0e1835;color:white;padding:38px}
+#tunnel{width:100%;position:absolute;left:0;top:47%;transform:translateY(-50%);z-index:-1}
+#art h2{font-size:24px;letter-spacing:1px;margin-bottom:8px}#art p{color:#bbc8e8}
+#access{padding:60px 12%;align-self:center}
+#login p{margin:8px 0 28px}#key{padding:13px}#login button{width:100%;margin-top:20px;padding:12px;font-size:15px}
+#access hr{border:0;border-top:1px solid var(--line);margin:30px 0 22px}
+#access #generate{width:100%;padding:14px;gap:12px;text-align:left;justify-content:flex-start;background:#f7f9ff;border:1px solid #e3e8f8;color:var(--accent)}
+#access #generate:hover{background:#eef1ff}
+#access #generate:after{content:"→";margin-left:auto;font-size:19px}
+#generate small{display:block;font-weight:400;font-size:12px}
+#loginError,#error,#draftError,.danger{color:#b83243}
+[role=alert]:not(:empty),#notice:not(:empty){padding:9px 13px;border-radius:8px;background:#fff0f0;margin:12px 0;overflow-wrap:anywhere}
+#notice:not(:empty){background:#ddf6ec;color:#11664f}
+aside{position:fixed;inset:0 auto 0 0;width:225px;background:var(--night);display:flex;flex-direction:column;padding:30px 17px;color:#ced8ef;overflow:auto}
+aside .brand{padding:0 7px}nav{display:grid;gap:6px;margin:44px 0 24px}
+aside button{justify-content:flex-start;gap:13px;padding:12px 16px;background:none;border:0;font-weight:500}
+aside button:hover{background:#ffffff10}nav .on{color:white;background:#354989}
+aside footer{margin-top:auto;padding:18px 8px 0;border-top:1px solid #ffffff20}
+aside small{color:#a3b3d5}#logout{padding:8px 0;width:100%}
+main{margin-left:225px;padding:36px clamp(20px,4vw,70px);max-width:1600px}
+header{margin-bottom:26px}#stamp{font-size:12px}#actions #generate small{display:none}
+.panel,article{background:white;border:1px solid #e2e7f0;box-shadow:0 3px 8px #17234204;border-radius:15px;padding:22px}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
+article{position:relative;padding:19px 21px}article b{font-size:28px;display:block;font-variant-numeric:tabular-nums;margin-top:6px}
+article .icon,.tile{background:#e1f7f1;color:#008369;border-radius:11px;width:38px;height:38px;padding:9px}
+article .icon{position:absolute;top:20px;right:18px}
+article:nth-child(2) .icon,.tile{background:#eaf0ff;color:#435ee2}
+article:nth-child(3) .icon{background:#f0ebff;color:#7751d4}
+article:nth-child(4) .icon{background:#ffefeb;color:#c75741}
+#commands{margin-bottom:18px}#commands>button{margin-left:10px}
+#body{padding:0;overflow:hidden}#body>.row:first-child{padding:18px 23px}
+.item{border-top:1px solid #e8ecf4;padding:15px 23px;overflow-wrap:anywhere}
+.item>*{min-width:0}.item button,#files button{font-size:13px;padding:5px 11px}
+.service{padding-left:44px;background:#fbfcff}.service code:before{content:"└";color:#96a3c1;margin-right:10px}
+.pill{display:inline-flex;align-items:center;gap:6px;color:#08745a;background:#dff7ee;padding:3px 10px;border-radius:20px;font-size:12px}
+.pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.off{color:#95551e;background:#fff1df}
+code,pre,textarea{font:13px/1.65 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+pre{background:#f3f6fc;border-radius:9px;padding:15px}
+#body>p{text-align:center;padding:52px 0}
+main>small{display:block;margin-top:18px}#search{width:190px;margin:0 0 0 auto;padding:7px 12px}
+dialog{width:min(1060px,96vw);max-width:96vw;max-height:94dvh;border:0;border-radius:18px;padding:0;color:inherit;box-shadow:0 25px 80px #0c1f4833}
+dialog::backdrop{background:#0b183a88;backdrop-filter:blur(4px)}
+dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line);padding:16px 26px;margin:0}
+#workbench{display:grid;grid-template-columns:1.05fr 1fr}
+#draft,#preview{padding:22px 26px;min-width:0}
+#draft{display:grid;gap:14px;align-content:start}#draft .row>label:not(.check){flex:1;min-width:110px}
+#draft h3{display:flex;align-items:center;gap:9px}#draft h3 span{color:var(--accent);font:600 12px monospace;background:#edf1ff;padding:4px 7px;border-radius:6px}
+#draft details label,#draft details small{display:block;margin-top:9px}#draft details{font-size:13px}
+#draft summary{color:var(--accent)}#draftError:empty{display:none}
+#preview{background:#f5f7fc;border-left:1px solid var(--line)}
+#preview>p{font-size:13px;margin-top:7px}
+#files .row,#empty>div{margin-top:18px}#files textarea{resize:vertical;color:#e6ecff;background:var(--night);padding:14px;border:0}
+#empty .row{border-radius:11px;background:white;border:1px solid var(--line);padding:16px}
+#empty small{display:block}#files pre{background:white;border:1px solid var(--line)}
+#saved:empty{display:none}#saved .row{padding:7px 10px;background:#f3f6ff;border-radius:8px;margin-top:5px}
+#saved button{padding:3px 8px}
+@media(max-width:980px){
+ aside{position:static;width:auto;padding:14px 18px 0;display:grid;grid-template-columns:1fr auto}
+ nav{display:flex;overflow:auto;grid-column:1/-1;grid-row:2;margin:12px 0 0}nav button{padding:10px}
+ aside footer{margin:0;padding:0;border:0}aside small{display:none}main{margin:0;padding:22px}
+ #access{padding:40px 9%}#art{padding:28px}
+}
+@media(max-width:760px){
+ #entry{padding:16px}#gate,#workbench{grid-template-columns:1fr}#gate{max-width:460px}
+ #art{padding:22px;overflow:hidden}#art>div:last-child{display:none}#tunnel{width:55%;left:54%}
+ #access{padding:28px 23px}#stats{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+ main{padding:16px 12px}header{margin-bottom:16px}header .push{margin:0}
+ article{padding:14px}article b{font-size:23px}article .icon{width:29px;height:29px;right:10px;top:10px;padding:6px}
+ .item,#body>.row:first-child{padding:14px}.service{padding-left:18px}.row{gap:8px}
+ #actions{width:100%;gap:6px}#actions button{flex:auto;padding:9px 6px;font-size:13px;gap:5px}
+ #search{width:45%}dialog>header,#preview,#draft{padding:15px}#close{margin-left:auto}
+ input:not([type=checkbox]),select{font-size:16px}#generate small{white-space:normal}
+}
 </style>
-<header><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 30V16a14 14 0 0 1 28 0v14M11 30V16a7 7 0 0 1 14 0v14M18 23v7"/></svg><b>MCP Tunnel</b><span class="tag">1.0.0-rc.1</span><span id="stamp" class="push"></span><button id="logout" hidden style="color:#172d3b">退出</button></header>
-<main>
-<form class="panel" id="login"><h1>连接网关</h1><p class="hint">输入 Relay 管理密钥。关闭或刷新页面后需要重新输入。</p><label>管理密钥<input required type="password" autocomplete="off" id="key"></label><button class="primary">进入控制台</button></form>
-<div id="error" role="alert"></div>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="logo" viewBox="0 0 36 36" fill="none" stroke="#6fe3d7" stroke-linecap="round" stroke-width="3"><path d="M4 30V16a14 14 0 0 1 28 0v14M11 30V16a7 7 0 0 1 14 0v14M18 23v7"/></symbol>
+</svg>
+<div id="entry">
+<div id="gate">
+<div id="art">
+<div class="brand"><svg><use href="#logo"/></svg>MCP Tunnel</div>
+<svg id="tunnel" viewBox="0 0 440 330" fill="none" aria-hidden="true">
+<defs>
+<pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".85" fill="#879fe7" opacity=".42"/></pattern>
+<linearGradient id="glow" x2=".6" y2="1"><stop stop-color="#8795ff"/><stop offset="1" stop-color="#56f8dc"/></linearGradient>
+<radialGradient id="light"><stop stop-color="#4be9ec" stop-opacity=".33"/><stop offset="1" stop-color="#4563f4" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="440" height="330" fill="url(#dots)"/>
+<ellipse cx="254" cy="166" rx="210" ry="160" fill="url(#light)"/>
+<g stroke="url(#glow)" stroke-width="1.7" transform="translate(250 160) skewY(-12)" id="rings"></g>
+<g stroke="#9ae9ff" stroke-width="1.7"><path d="M-3 245H72L148 169H283L372 80H450"/><path opacity=".45" d="M-3 216H54L119 151H267L345 73H450M-3 261H85L159 187H297L375 109H450"/></g>
+<g stroke="#89fcde" stroke-width="2" fill="#162e60"><circle cx="72" cy="245" r="6"/><circle cx="372" cy="80" r="6"/><circle cx="212" cy="169" r="8" fill="#8affed"/></g>
+<circle cx="212" cy="169" r="15" stroke="#8affed" opacity=".5"/>
+</svg>
+<div><h2>连接你的 MCP 服务</h2><p>在一处管理设备、工具与访问权限。</p></div>
+</div>
+<div id="access">
+<form id="login">
+<h1>登录管理台</h1><p class="hint">刷新当前标签页可保持登录，使用后请退出。</p>
+<label>管理密钥<input id="key" type="password" autocomplete="off" required placeholder="输入 Relay 的 admin 密钥"></label>
+<div id="loginError" role="alert"></div>
+<button class="primary">进入管理台 <span aria-hidden="true">→</span></button>
+</form>
+<hr>
+<button id="generate"><span>本地生成配置<small>无需登录，生成 Relay 和 Agent 配置</small></span></button>
+</div></div></div>
 <section id="console" hidden>
+<aside>
+<div class="brand"><svg><use href="#logo"/></svg>MCP Tunnel</div>
+<nav id="nav"></nav>
+<footer><small>Relay · 1.0.0-rc.1</small><button id="logout">退出登录</button></footer>
+</aside>
+<main>
+<header class="row">
+<div><h1>网关概览</h1><small id="stamp"></small></div>
+<div class="row push" id="actions"><button id="refresh">刷新</button><button id="reload">重新加载配置</button></div>
+</header>
+<div id="error" role="alert"></div><div id="notice" role="status"></div>
 <div id="commands" class="panel" role="status" hidden></div>
 <div id="stats"></div>
-<nav id="nav"></nav>
 <div id="body" class="panel"></div>
-<div class="row"><small>仅显示最近 200 条调用记录 · 配置文件中的条目请在文件中修改</small><button class="push" id="refresh">刷新</button><button id="reload">重新加载配置</button></div>
-</section>
-<button id="generate" class="primary">本地生成配置</button></main>
-<dialog id="builder">
-<div class="row"><h2>新建网关配置</h2><button class="push" id="close">关闭</button></div>
-<p>每次生成都会创建三把新密钥。仅在浏览器中编辑，关闭后清空。下载文件包含明文密钥，请妥善保管。已有部署请按需合并。</p>
+<small>仅显示最近 200 条调用记录 · 配置文件中的条目请在文件中修改</small>
+</main></section>
+<dialog id="builder" aria-labelledby="builderTitle">
+<header class="row"><h2 id="builderTitle">本地生成配置</h2><button class="push" id="close">关闭</button></header>
+<div id="workbench">
 <form id="draft" autocomplete="off">
+<h3><span>01</span> 网关与身份</h3>
 <label>公网 Relay 地址<input required type="url" id="relayURL" value="https://mcp.example.com"></label>
 <div class="row">
 <label>设备<input required id="device" value="home"></label>
-<label>服务<input required id="service" value="demo"></label>
 <label>客户端<input required id="client" value="assistant"></label></div>
+<details><summary>使用已有密钥（可选）</summary>
+<small>每把至少 32 字节，留空自动生成。不会读取当前登录密钥。</small>
+<label>管理密钥<input type="password" id="adminKey"></label>
+<label>设备密钥<input type="password" id="deviceKey"></label>
+<label>客户端密钥<input type="password" id="clientKey"></label>
+</details>
+<h3><span>02</span> 接入服务</h3>
+<div id="saved"></div>
+<div class="row"><label>服务名<input id="service" value="demo"></label>
 <label>接入方式<select id="transport">
 <option value="http">Streamable HTTP</option><option value="sse">SSE</option>
 <option value="stdio">stdio · 本地命令</option><option value="include">引用 .mcp.json</option>
-</select></label>
+</select></label></div>
 <div id="stdioFields" hidden>
 <label>可执行文件<input id="command" value="./mcp-tunnel"></label>
-<label>参数（JSON 字符串数组）<input id="args" value='["demo"]'></label></div>
+<label>参数（JSON 字符串数组）<input id="args" value='["demo"]'></label>
+<label>环境变量（可选，JSON 对象）<input id="env" placeholder='{"MODE":"local"}'></label></div>
 <div id="includeFields" hidden>
 <label>Agent 上的文件路径<input id="includePath" value="./.mcp.json"></label>
 <label>服务名前缀（可选）<input id="prefix" placeholder="work-"></label>
-<small>“服务”填写文件中的原名。仅导入该项。请只引用可信文件，stdio 可执行本地命令。</small></div>
-<label id="httpFields">内网 MCP 地址<input required type="text" inputmode="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
-<label>允许的工具名（逗号分隔）<input required id="tools" value="hello"></label>
-<button class="primary">生成两份 YAML</button>
+<small>服务名填写文件中的原名，仅导入该项。请只引用可信文件。</small></div>
+<div id="httpFields"><label>内网 MCP 地址<input required type="text" inputmode="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
+<details><summary>请求头（可选）</summary><label>JSON 对象<input id="headers" placeholder='{"Authorization":"Bearer …"}'></label></details></div>
+<h3><span>03</span> 客户端权限</h3>
+<label>允许的工具名（逗号分隔，* 表示全部工具）<input id="tools" value="hello"></label>
+<div class="row"><label class="check"><input type="checkbox" id="resources">资源</label><label class="check"><input type="checkbox" id="prompts">提示词</label></div>
+<div id="draftError" role="alert"></div>
+<div class="row"><button id="build" class="primary">生成配置</button><button type="button" id="addService">＋ 继续添加服务</button></div>
 </form>
-<div id="files" hidden></div>
-</dialog>
+<div id="preview">
+<h3>配置预览</h3><p class="hint">仅在本机生成，留空的密钥每次重新生成。文件含明文密钥，关闭后清空。已有配置请合并，勿直接覆盖。</p>
+<div id="empty"></div><div id="files" hidden></div>
+</div>
+</div></dialog>
 <script>
 const $=id=>document.getElementById(id)
+const paths={
+ devices:'M3 4h18v12H3zM8 20h8m-4-4v4',
+ tools:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ users:'M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 4a4 4 0 0 1 0 7m1 3q4 1 4 7',
+ groups:'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+ logs:'M4 3h16v18H4zM8 8h8M8 12h8M8 16h5',
+ refresh:'M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 4 7m-1 7a9 9 0 0 0 17 3',
+ reload:'M4 13v7h16v-7M12 3v12m-5-5 5 5 5-5',
+ logout:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
+ file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4',
+ pulse:'M2 12h5l3-9 4 18 3-9h5',
+ calls:'M4 20V11m8 9V4m8 16V8',
+ fail:'M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0'
+}
+function icon(parent,name,tile=false){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+ for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',class:tile?'icon tile':'icon'}))svg.setAttribute(k,v)
+ path.setAttribute('d',paths[name])
+ svg.append(path)
+ parent.prepend(svg)
+}
+for(let i=0;i<12;i++){
+ const r=document.createElementNS('http://www.w3.org/2000/svg','rect')
+ const size=222-i*14
+ for(const [k,v] of Object.entries({x:-size/2-i*5,y:-size/2,width:size,height:size,rx:size*.32,opacity:.42+i*.045}))r.setAttribute(k,v)
+ $('rings').append(r)
+}
+for(const id of ['logout','refresh','reload'])icon($(id),id)
+icon($('generate'),'file')
+for(const [file,desc] of [['relay.yaml','部署到网关，配置设备和客户端权限'],['agent.yaml','放在内网设备，连接本地服务'],['.mcp.json','导入支持 HTTP 的 MCP 客户端']]){
+ const row=el($('empty'),'div','','row')
+ icon(row,'file',true)
+ const text=el(row,'div')
+ el(text,'strong',file)
+ el(text,'small',desc)
+}
+const storageKey='mcp-tunnel.admin'
 let token='',data,tab=0
+try{token=sessionStorage.getItem(storageKey)||''}catch{}
+function remember(value){
+ try{
+ if(value)sessionStorage.setItem(storageKey,value)
+ else sessionStorage.removeItem(storageKey)
+ }catch{} // Storage may be disabled. The current page still works.
+}
+function signOut(message=''){
+ remember('')
+ token=''
+ data=null
+ refreshID++
+ pendingCommands.clear()
+ for(const id of ['body','commands','nav','stats','notice','error'])$(id).replaceChildren()
+ $('commands').hidden=$('console').hidden=true
+ $('entry').hidden=false
+ $('access').append($('generate'))
+ $('generate').classList.remove('primary')
+ $('key').value=''
+ $('loginError').textContent=message
+ tab=0
+}
 const tabs=['设备与服务','工具目录','客户端与权限','虚拟分组','调用日志']
 function el(parent,tag,text='',cls=''){
  const x=document.createElement(tag)
@@ -78,7 +283,12 @@ function validReport(report,status,{action,service}){
  return report.success===accepted&&status===(accepted?200:502)
 }
 async function api(path='/api',body,command){
- const res=await fetch(path,{signal:command?AbortSignal.timeout(15000):undefined,method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+ const current=token
+ const res=await fetch(path,{signal:AbortSignal.timeout(15000),method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+ if(res.status===401&&current===token){
+ signOut('管理密钥无效，请重新登录')
+ throw Error('管理密钥无效，请重新登录')
+ }
  if(command&&(res.ok||res.status===502)){
  const report=await res.json()
  if(validReport(report,res.status,command))return report
@@ -87,9 +297,13 @@ async function api(path='/api',body,command){
  if(!res.ok)throw Error(res.status===401?'管理密钥无效':await res.text()||'请求失败')
  return res.json()
 }
-function fail(e){$('error').textContent=e.message}
+function fail(e){$($('entry').hidden?'error':'loginError').textContent=e.message}
 let refreshID=0
 async function refresh(){
+ if(!token)return
+ const submit=$('login').querySelector('button')
+ submit.disabled=true
+ submit.textContent='正在连接…'
  const id=++refreshID
  try{
  const snapshot=await api()
@@ -97,11 +311,18 @@ async function refresh(){
  data=snapshot
  $('error').textContent=''
  $('key').value=''
- $('login').hidden=true
- $('console').hidden=$('logout').hidden=false
+ remember(token)
+ $('entry').hidden=true
+ $('console').hidden=false
+ $('actions').append($('generate'))
+ $('generate').classList.add('primary')
  $('stamp').textContent='更新于 '+new Date().toLocaleTimeString()
  render()
  }catch(e){if(id===refreshID)fail(e)}
+ finally{
+ submit.disabled=false
+ submit.textContent='进入管理台 →'
+ }
 }
 // Both the catalog and the result panel use these same pending commands.
 // An empty service means the command affects the entire device.
@@ -180,25 +401,34 @@ function render(){
  const a=el(stats,'article')
  el(a,'small',title)
  el(a,'b',num)
+ icon(a,['devices','pulse','calls','fail'][stats.childElementCount-1])
  }
- tabs.forEach((t,i)=>button(nav,t,()=>{tab=i;render()},i===tab?'on':''))
+ tabs.forEach((t,i)=>icon(button(nav,t,()=>{tab=i;render()},i===tab?'on':''),['devices','tools','users','groups','logs'][i]))
  const head=el(body,'div','','row')
  el(head,'h2',tabs[tab])
+ const search=el(head,'input')
+ search.id='search'
+ search.type='search'
+ search.placeholder='搜索当前列表'
+ search.oninput=()=>{
+ const query=search.value.trim().toLowerCase()
+ for(const row of body.querySelectorAll('.item'))row.hidden=!row.textContent.toLowerCase().includes(query)
+ }
  if(tab<2)for(const [name,a] of agents){
  if(tab===0){
  const row=el(body,'div','','item row')
  el(row,'strong',name)
  el(row,'span',a.syncing?'正在同步':a.online?'在线':'离线',a.online?'pill':'pill off')
- if(a.online)el(row,'small','连接于 '+new Date(a.since).toLocaleString())
+ if(a.online&&a.since)el(row,'small','连接于 '+new Date(a.since).toLocaleString())
  el(row,'span','','push')
  if(a.online&&!a.syncing)control(row,'重启全部','restart',name)
 
  }
  for(const [s,c] of Object.entries(a.services||{})){
  if(tab===0){
- const row=el(body,'div','','item row')
+ const row=el(body,'div','','item row service')
  el(row,'code','/mcp/'+name+'/'+s)
- el(row,'span',c.Status,c.Status==='online'?'pill':'pill off')
+ el(row,'span',({online:'在线',stopped:'已停止',offline:'离线',starting:'启动中',error:'异常'})[c.Status]||c.Status,c.Status==='online'?'pill':'pill off')
  el(row,'small',(c.Tools||[]).length+' 个工具')
  el(row,'span','','push')
  if(c.Status==='stopped')control(row,'启动','start',name,s)
@@ -211,7 +441,7 @@ function render(){
  el(d,'pre',JSON.stringify(tool,null,2))
  }
  }}
- if(tab===2||tab===3)for(const [n,c] of Object.entries(tab===2?data.clients:data.groups)){
+ if(tab===2||tab===3)for(const [n,c] of Object.entries((tab===2?data.clients:data.groups)||{})){
  const row=el(body,'div','','row item')
  el(row,'strong',tab===2?n:'/mcp/groups/'+n)
  el(row,'code',(c.allow||[]).join(', ')||'无权限')
@@ -231,18 +461,44 @@ function render(){
  }
  if(body.children.length===1)el(body,'p','暂无记录','item hint')
 }
-$('login').onsubmit=e=>{e.preventDefault();token=$('key').value;refresh()}
-$('logout').onclick=()=>location.reload()
+$('login').onsubmit=e=>{
+ e.preventDefault()
+ token=$('key').value.trim()
+ if(!token)return fail(Error('请填写管理密钥'))
+ refresh()
+}
+$('logout').onclick=()=>signOut()
 $('refresh').onclick=refresh
-$('reload').onclick=async()=>{if(confirm('重载可能断开密钥或权限有变动的连接，继续吗？'))try{await api('/api/config/reload',{});await refresh()}catch(e){fail(e)}}
+$('reload').onclick=async()=>{
+ const trigger=$('reload')
+ trigger.disabled=true
+ $('notice').textContent='正在读取配置…'
+ $('error').textContent=''
+ try{
+ await api('/api/config/reload',{})
+ if(!token)return
+ await refresh()
+ if(token&&!$('error').textContent)$('notice').textContent='配置已重新加载'
+ }catch(e){
+ $('notice').textContent=''
+ if(token)fail(e.message==='reload refused'?Error('配置未通过校验，仍在使用原配置。请检查 Relay 日志。'):e)
+ }finally{trigger.disabled=false}
+}
 const files=$('files')
+let saved=[]
 function clearOutput(){
  files.replaceChildren()
  files.hidden=true
+ $('empty').hidden=false
+ $('draftError').textContent=''
 }
 $('draft').oninput=clearOutput
 $('draft').onchange=clearOutput
-$('generate').onclick=()=>$('builder').showModal()
+$('generate').onclick=()=>{
+ if(httpAddress(location.origin,true))$('relayURL').value=location.origin
+ $('builder').showModal()
+ $('builder').scrollTop=0
+}
 $('close').onclick=()=>$('builder').close()
 function transportFields(){
  const mode=$('transport').value
@@ -254,23 +510,40 @@ function transportFields(){
 }
 $('transport').onchange=transportFields
 transportFields()
-$('builder').onclose=()=>{clearOutput();$('draft').reset();transportFields()}
-function showFile(role,yaml){
+$('builder').onclose=()=>{
+ saved=[]
+ drawSaved()
+ $('draft').reset()
+ for(const section of $('draft').querySelectorAll('details'))section.open=false
+ transportFields()
+}
+function showFile(name,content){
  const bar=el(files,'div','','row')
- el(bar,'h3',role+'.yaml')
- const area=el(files,'textarea')
- area.rows=9
+ el(bar,'h3',name)
+ const json=name.endsWith('.json')
+ const area=el(files,json?'pre':'textarea')
+ if(json)area.textContent=content
+ else{
+ area.rows=7
  area.spellcheck=false
  area.autocomplete='off'
- area.value=yaml
- button(bar,'复制',async()=>{
- try{await navigator.clipboard.writeText(area.value)}
- catch{area.select();alert('请使用系统复制快捷键')}
+ area.setAttribute('aria-label',name)
+ area.value=content
+ }
+ const value=()=>json?content:area.value
+ const copy=button(bar,'复制',async()=>{
+ try{await navigator.clipboard.writeText(value());copy.textContent='已复制'}
+ catch{
+ if(json){const range=document.createRange();range.selectNodeContents(area);getSelection().removeAllRanges();getSelection().addRange(range)}
+ else area.select()
+ copy.textContent='请手动复制'
+ }
+ setTimeout(()=>copy.textContent='复制',1800)
  },'push')
  button(bar,'下载',()=>{
  const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([area.value],{type:'application/yaml'}))
- a.download=role+'.yaml'
+ a.href=URL.createObjectURL(new Blob([value()],{type:json?'application/json':'application/yaml'}))
+ a.download=name
  a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
  })
@@ -307,58 +580,113 @@ function httpAddress(raw,relay){
  if(parsed.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(host.toLowerCase()))return
  return scheme+'://'+hostPort.replace(/^localhost(?=:|$)/i,'localhost')+tail
 }
-$('draft').onsubmit=e=>{
- e.preventDefault()
- clearOutput()
- const [d,s,c,relay,url]=['device','service','client','relayURL','upstream'].map(id=>$(id).value.trim())
+function readService(){
+ const [s,url]=['service','upstream'].map(id=>$(id).value.trim())
  const mode=$('transport').value
- const exposed=(mode==='include'?$('prefix').value.trim():'')+s
- const tools=$('tools').value.split(',').map(x=>x.trim())
- if(d==='groups'||!s||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(exposed)||![d,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))return alert('请检查设备、服务和客户端名称')
- if(!tools.every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))return alert('请检查工具名称')
- const includeOrCommand=mode==='stdio'||mode==='include'
- if(/[?#]/.test(relay))return alert('网关地址不能包含查询参数或片段')
- const address=httpAddress(relay,true)
- if(!address)return alert('请检查网关地址。仅本机回环地址允许 HTTP，IPv4 请使用四段十进制格式')
- if(!includeOrCommand&&!httpAddress(url,false))return alert('请检查上游 HTTP(S) 地址和端口。用户名、密码中的特殊字符请用百分号编码，IPv6 接口名以 %25 分隔')
- const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
- const deviceKey=key(),q=JSON.stringify
- let settings
+ const prefix=mode==='include'?$('prefix').value.trim():''
+ const name=prefix+s
+ if(!s||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(name))throw Error('服务名须以字母或数字开头，含前缀最多 48 个字符')
+ if(saved.some(item=>item.name===name))throw Error('服务名重复，请修改名称或前缀')
+ const tools=new Set($('tools').value.split(',').map(x=>x.trim()).filter(Boolean))
+ if($('resources').checked)tools.add('@resources')
+ if($('prompts').checked)tools.add('@prompts')
+ if(!tools.size||![...tools].every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))throw Error('请填写有效工具名或选择资源、提示词权限')
+ const item={name,mode,tools:[...tools]}
  if(mode==='include'){
- const path=$('includePath').value.trim(),prefix=$('prefix').value.trim()
- if(!path)return alert('请填写 .mcp.json 路径')
- settings=`include:
-  - path: ${q(path)}
-    only: ${q([s])}${prefix?'\n    prefix: '+q(prefix):''}`
- }else{
- let def={type:mode,url}
+ const path=$('includePath').value.trim()
+ if(!path)throw Error('请填写 .mcp.json 路径')
+ item.include={path,only:[s]}
+ if(prefix)item.include.prefix=prefix
+ return item
+ }
  if(mode==='stdio'){
  const command=$('command').value.trim()
  let args
- try{args=JSON.parse($('args').value.trim()||'[]')}catch{return alert('参数应为 JSON 数组')}
- if(!command||!Array.isArray(args)||args.some(x=>typeof x!=='string'))return alert('请检查命令和参数')
- def={type:mode,command,args}
+ try{args=JSON.parse($('args').value.trim()||'[]')}catch{throw Error('参数应为 JSON 数组')}
+ if(!command||!Array.isArray(args)||args.some(x=>typeof x!=='string'))throw Error('请检查命令和参数')
+ item.def={type:mode,command,args}
+ }else{
+ if(!httpAddress(url,false))throw Error('请检查上游 HTTP(S) 地址和端口，特殊字符请用百分号编码')
+ item.def={type:mode,url}
  }
- settings=`mcpServers:
-  ${q(s)}:
-${Object.entries(def).map(([k,v])=>'    '+k+': '+q(v)).join('\n')}`
+ const field=mode==='stdio'?'env':'headers'
+ const raw=$(field).value.trim()
+ if(raw){
+ let map
+ try{map=JSON.parse(raw)}catch{}
+ if(!map||Array.isArray(map)||typeof map!=='object'||Object.values(map).some(v=>typeof v!=='string'))throw Error('请求头和环境变量应为 JSON 对象，值必须是字符串')
+ item.def[field]=map
  }
- files.hidden=false
- showFile('relay',`listen: "0.0.0.0:3000"
-admin: ${q(key())}
-agents:
-  ${q(d)}: ${q(deviceKey)}
-clients:
-  ${q(c)}:
-    token: ${q(key())}
-    allow: ${q(tools.map(t=>[d,exposed,t].join('/')))}
-`)
- showFile('agent',`name: ${q(d)}
-relay: ${q(address)}
-token: ${q(deviceKey)}
-${settings}
-`)
- files.scrollIntoView({block:'start'})
+ return item
 }
+function drawSaved(){
+ clearOutput()
+ $('saved').replaceChildren()
+ $('service').placeholder=saved.length?'留空仅生成已添加项':'填写服务名'
+ for(const item of saved){
+ const row=el($('saved'),'div','','row')
+ el(row,'strong',item.name)
+ el(row,'small',item.mode+' · '+item.tools.join(', '))
+ const remove=button(row,'移除',()=>{saved=saved.filter(s=>s!==item);drawSaved()},'push')
+ remove.type='button'
+ }
+}
+function invalid(e){
+ $('draftError').textContent=e.message
+ $('draftError').scrollIntoView({block:'nearest'})
+}
+$('addService').onclick=()=>{
+ try{
+ saved.push(readService())
+ drawSaved()
+ for(const id of ['prefix','env','headers','service','tools','upstream','command','args','includePath'])$(id).value=$(id).defaultValue
+ $('service').value=''
+ $('transport').value='http'
+ transportFields()
+ $('prompts').checked=$('resources').checked=false
+ $('service').focus()
+ }catch(e){invalid(e)}
+}
+function generate(){
+ const [d,c,relay]=['device','client','relayURL'].map(id=>$(id).value.trim())
+ if(d==='groups'||![d,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))throw Error('请检查设备和客户端名称，groups 为保留设备名')
+ const address=httpAddress(relay,true)
+ if(!address)throw Error('请检查网关地址。仅回环地址允许 HTTP，不能包含用户信息、查询参数或片段')
+ const services=saved.length&&!$('service').value.trim()?saved:[...saved,readService()]
+ const [admin,deviceKey,clientKey]=['adminKey','deviceKey','clientKey'].map(id=>$(id).value.trim()||Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''))
+ if(new Set([admin,deviceKey,clientKey]).size!==3||[admin,deviceKey,clientKey].some(k=>new TextEncoder().encode(k).length<32))throw Error('三把密钥需要各不相同，每把至少 32 字节')
+ const q=JSON.stringify
+ const allow=services.flatMap(item=>item.tools.map(t=>[d,item.name,t].join('/')))
+ const inline=services.filter(item=>item.def),includes=services.filter(item=>item.include)
+ let settings=''
+ if(inline.length){
+ settings+='mcpServers:\n'
+ for(const item of inline){
+ settings+='  '+q(item.name)+':\n'
+ for(const [k,v] of Object.entries(item.def))settings+='    '+k+': '+q(v)+'\n'
+ }
+ }
+ if(includes.length){
+ settings+='include:\n'
+ for(const {include} of includes){
+ settings+='  - path: '+q(include.path)+'\n    only: '+q(include.only)+'\n'
+ if(include.prefix)settings+='    prefix: '+q(include.prefix)+'\n'
+ }
+ }
+ $('empty').hidden=true
+ files.hidden=false
+ showFile('relay.yaml','listen: "0.0.0.0:3000"\nadmin: '+q(admin)+'\nagents:\n  '+q(d)+': '+q(deviceKey)+'\nclients:\n  '+q(c)+':\n    token: '+q(clientKey)+'\n    allow: '+q(allow)+'\n')
+ showFile('agent.yaml','name: '+q(d)+'\nrelay: '+q(address)+'\ntoken: '+q(deviceKey)+'\n'+settings)
+ const client={type:'http',url:address.replace(/\/+$/,'')+'/mcp',headers:{Authorization:'Bearer '+clientKey}}
+ showFile('.mcp.json',JSON.stringify({mcpServers:{[d]:client}},null,2))
+ files.scrollIntoView({block:'nearest'})
+}
+$('draft').onsubmit=e=>{
+ e.preventDefault()
+ clearOutput()
+ try{generate()}catch(e){invalid(e)}
+}
+if(token)refresh()
 </script>
+</body>
 </html>

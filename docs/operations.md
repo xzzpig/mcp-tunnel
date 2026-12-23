@@ -2,6 +2,14 @@
 
 [English](../README.md) · [简体中文](../README.zh-CN.md) · [Configuration](configuration.md) · [配置参考](configuration.zh-CN.md) · [Deployment](deployment.md)
 
+## Console · 管理台
+
+The console stores the admin key in the current tab’s `sessionStorage` after a successful login. Refreshing revalidates it. Logout and HTTP 401 clear it. If storage is blocked, refresh requires signing in again. Use a dedicated trusted origin and log out on shared machines. **重新加载配置** runs immediately and reports the result inline.
+
+登录验证成功后，管理密钥保存在当前标签页的 `sessionStorage` 中，刷新时自动重新验证。退出登录或收到 HTTP 401 时清除。浏览器禁用存储时，刷新需重新登录。请为管理台使用独立、可信的域名，在共享设备上主动退出。「重新加载配置」立即执行，结果直接显示在页面内。
+
+![Console sign-in · 管理台登录](images/login.png)
+
 ## Reload · 热重载
 
 Both roles reopen the configured path every three seconds. Validate first and replace files atomically. Invalid updates keep the previous configuration. A valid Agent change restarts all its workers. For the same Relay URL and device name, the Agent carries pending subscription loss notifications across reloads, including for removed services. Clients with active subscriptions must reconnect and resubscribe. Ordinary client connections stay open, but upstream session state is reset. Relay also accepts SIGHUP on Unix or authenticated `POST /api/config/reload`. Device key changes disconnect those devices. Client credentials, grants and group changes invalidate affected sessions. Restart for listener or environment changes. The last 200 calls live in memory. Collect stderr externally for durable logs. Only the explicit `init` command creates demo files. Upstream programs can have their own storage needs.

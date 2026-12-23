@@ -60,7 +60,7 @@ Rules use `device/service/originalTool`. A single `*` matches a whole segment. T
 
 Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. To keep the console, management API and metrics private, set [explicit Ingress paths](deployment.md#kubernetes).
 
-1. Select **本地生成配置** in the console. Enter the gateway URL, device, service and tool names. Choose HTTP, SSE, stdio or a reference to an existing `.mcp.json`. The browser generates two editable YAML files locally with three fresh keys. Protect the downloads and merge changes manually for existing installations.
+1. Select **本地生成配置** below the login form or at the top of the dashboard. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
 3. On the private device run the following commands.
 
@@ -70,6 +70,14 @@ Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws
 ```
 
 Manage devices, clients, grants and groups in the file. Both roles poll every three seconds and keep the previous configuration on failure. The console shows status and supports runtime service controls and manual reload. See [deployment](deployment.md) and [reload behavior](operations.md).
+
+### Configure multiple services
+
+Choose tools, resources and prompts per service. HTTP and SSE accept request headers and stdio accepts environment variables as JSON objects with string values. Select **继续添加服务** to save one service and enter the next. Leave the final service name blank to export only saved entries.
+
+Under **使用已有密钥**, supply any existing credentials. Each generation creates fresh keys for blank fields. The generator never copies your login key automatically. It runs locally and clears the draft on close.
+
+Select **生成配置** to copy or download `relay.yaml`, `agent.yaml` and a client `.mcp.json`. The latter contains only the client credential and works with clients supporting HTTP headers. Merge it into the client configuration. Keep it separate from upstream files referenced by the Agent. Manual YAML edits do not update the other files. Protect all downloads as plaintext secrets.
 
 ![Local configuration generator](images/generator.png)
 
