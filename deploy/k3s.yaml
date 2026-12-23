@@ -1,3 +1,18 @@
+# Generated from deploy/chart by scripts/render-k3s.sh. Do not edit directly.
+---
+# Source: mcp-tunnel/templates/gateway.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-tunnel
+spec:
+  selector:
+    app: mcp-tunnel
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+# Source: mcp-tunnel/templates/gateway.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -42,20 +57,9 @@ spec:
       volumes:
         - name: config
           secret:
-            secretName: mcp-tunnel-config
+            secretName: "mcp-tunnel-config"
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: mcp-tunnel
-spec:
-  selector:
-    app: mcp-tunnel
-  ports:
-    - port: 3000
-      targetPort: 3000
-
----
+# Source: mcp-tunnel/templates/gateway.yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

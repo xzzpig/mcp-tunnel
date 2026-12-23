@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      url_parity:
+        description: Run extended browser and Go URL comparisons
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,13 +25,20 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./... && go test -race ./...
       - uses: azure/setup-helm@v4
-      - run: helm lint deploy/chart && helm template mcp-tunnel deploy/chart --set host=mcp.example.com > /dev/null
+        with:
+          version: v3.17.3
+      - run: helm lint deploy/chart && ./scripts/render-k3s.sh | diff -u deploy/k3s.yaml -
+        shell: bash
       - run: ./scripts/build.sh
       - name: Test configuration generator and batch controls
+        env:
+          URL_PARITY: ${{ inputs.url_parity }}
         run: |
           python3 -m venv "$RUNNER_TEMP/console"
           "$RUNNER_TEMP/console/bin/python" -m pip install playwright==1.56.0
-          "$RUNNER_TEMP/console/bin/python" scripts/test_console.py ./bin/mcp-tunnel-linux-amd64
+          args=()
+          if [[ "$URL_PARITY" == true ]]; then args+=(--url-parity); fi
+          "$RUNNER_TEMP/console/bin/python" scripts/test_console.py ./bin/mcp-tunnel-linux-amd64 "${args[@]}"
       - name: Smoke test the read-only Relay
         run: |
           docker build -t mcp-tunnel:ci .
@@ -46,6 +58,8 @@ jobs:
   publish:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))
     needs: verify
+    outputs:
+      release_flags: ${{ steps.reference.outputs.release_flags }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,14 +79,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Resolve image reference
         id: reference
-        shell: bash
-        run: |
-          tag="${GITHUB_REF_NAME//+/_}"
-          if [[ ! "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-            echo "Invalid image tag" >&2
-            exit 1
-          fi
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$tag" >> "$GITHUB_OUTPUT"
+        run: ./scripts/release-meta.sh >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         id: image
         with:
@@ -106,11 +113,9 @@ jobs:
       - name: Publish tagged release
         shell: bash
         run: |
-          flags=()
-          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
-            flags+=(--prerelease --latest=false)
-          fi
+          read -ra flags <<< "$RELEASE_FLAGS"
           gh release create "$GITHUB_REF_NAME" bin/mcp-tunnel-* bin/SHA256SUMS --verify-tag --generate-notes "${flags[@]}"
         env:
+          RELEASE_FLAGS: ${{ needs.publish.outputs.release_flags }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

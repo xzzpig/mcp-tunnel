@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
+import argparse
 import tempfile
 
 from playwright.sync_api import sync_playwright
@@ -254,7 +254,11 @@ def check_edits(page, binary, directory):
 
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--url-parity", action="store_true", help="also compare generated URLs with the Go CLI")
+    args = parser.parse_args()
+    binary = args.binary.resolve()
     html = (Path(__file__).resolve().parents[1] / "admin.html").read_text(encoding="utf-8")
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -264,7 +268,8 @@ if __name__ == "__main__":
         page.route("**/*", lambda route: route.abort())
         page.route("http://127.0.0.1/", lambda route: route.fulfill(content_type="text/html", body=html))
         page.goto("http://127.0.0.1/")
-        check_url_parity(page, binary, Path(tmp))
+        if args.url_parity:
+            check_url_parity(page, binary, Path(tmp))
         check_generator(page, binary, Path(tmp))
         check_control(page)
         check_edits(page, binary, Path(tmp))

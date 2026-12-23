@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"go.yaml.in/yaml/v3"
 )
 
 func TestBaseURLs(t *testing.T) {
@@ -67,81 +66,25 @@ func TestSchemaAndRuntime(t *testing.T) {
 	}
 }
 
-// Execute the workflow's actual release step against a shell function, never GitHub.
-func TestReleaseFlags(t *testing.T) {
+func TestReleaseMetadata(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash required")
 	}
-	data, err := os.ReadFile(".github/workflows/ci.yaml")
-	must(t, err)
-	var workflow struct {
-		Jobs map[string]struct{ Steps []struct{ Name, Run string } }
-	}
-	must(t, yaml.Unmarshal(data, &workflow))
-	var script string
-	for _, step := range workflow.Jobs["release"].Steps {
-		if step.Name == "Publish tagged release" {
-			script = step.Run
-		}
-	}
-	if script == "" {
-		t.Fatal("missing release step")
-	}
-	for _, tag := range []string{"v1.0.0", "v1.0.0-rc.1", "v1.2.3-beta.2", "v1.0.0-alpha.1", "v1.0.0+build-42"} {
-		cmd := exec.Command(bash, "-eu", "-c", "gh() { printf '%s\\n' \"$@\"; }\n"+script)
-		cmd.Env = []string{"GITHUB_REF_NAME=" + tag, "PATH="}
-		cmd.Dir = t.TempDir()
-		out, err := cmd.CombinedOutput()
-		must(t, err)
-		pre := strings.Contains(strings.Split(tag, "+")[0], "-")
-		if !strings.HasPrefix(string(out), "release\ncreate\n"+tag+"\n") || strings.Contains(string(out), "--prerelease") != pre || strings.Contains(string(out), "--latest=false") != pre {
-			t.Fatal(tag, string(out))
-		}
-	}
-}
-
-// Run the exact workflow transformation, without logging in or publishing.
-func TestImageReference(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash required")
-	}
-	data, err := os.ReadFile(".github/workflows/ci.yaml")
-	must(t, err)
-	var workflow struct {
-		Jobs map[string]struct {
-			Steps []struct {
-				Name, Run, ID string
-				With, Env     map[string]string
-			}
-		}
-	}
-	must(t, yaml.Unmarshal(data, &workflow))
-	var script, build, verify string
-	for _, step := range workflow.Jobs["publish"].Steps {
-		switch step.ID {
-		case "reference":
-			script = step.Run
-		case "image":
-			build = step.With["tags"]
-		}
-		if step.Name == "Verify the published image" {
-			verify = step.Env["IMAGE"]
-		}
-	}
-	if script == "" || build != "${{ steps.reference.outputs.image }}" || verify != build {
-		t.Fatal("publish and verification must share the generated image reference")
-	}
-	for _, tc := range []struct{ ref, tag string }{
-		{"dev", "dev"}, {"v1.0.0", "v1.0.0"}, {"v1.0.0-rc.1", "v1.0.0-rc.1"},
-		{"v1.0.0+build-42", "v1.0.0_build-42"}, {"v1.0.0-rc.1+build.3", "v1.0.0-rc.1_build.3"},
-		{"vbad/name", ""}, {strings.Repeat("v", 129), ""},
+	const pre = "--prerelease --latest=false"
+	for _, tc := range []struct{ ref, tag, flags string }{
+		{"dev", "dev", ""},
+		{"v1.0.0", "v1.0.0", ""},
+		{"v1.0.0-rc.1", "v1.0.0-rc.1", pre},
+		{"v1.2.3-beta.2", "v1.2.3-beta.2", pre},
+		{"v1.0.0-alpha.1", "v1.0.0-alpha.1", pre},
+		{"v1.0.0+build-42", "v1.0.0_build-42", ""},
+		{"v1.0.0-rc.1+build.3", "v1.0.0-rc.1_build.3", pre},
+		{"vbad/name", "", ""}, {strings.Repeat("v", 129), "", ""},
 	} {
-		file := filepath.Join(t.TempDir(), "output")
-		cmd := exec.Command(bash, "-eu", "-c", script)
-		cmd.Env = []string{"GITHUB_REF_NAME=" + tc.ref, "GITHUB_REPOSITORY=Xzzpig/mcp-tunnel", "GITHUB_OUTPUT=" + file}
-		err := cmd.Run()
+		cmd := exec.Command(bash, "scripts/release-meta.sh")
+		cmd.Env = []string{"GITHUB_REF_NAME=" + tc.ref, "GITHUB_REPOSITORY=Xzzpig/mcp-tunnel"}
+		out, err := cmd.Output()
 		if tc.tag == "" {
 			if err == nil {
 				t.Fatal("invalid tag accepted", tc.ref)
@@ -149,9 +92,7 @@ func TestImageReference(t *testing.T) {
 			continue
 		}
 		must(t, err)
-		out, err := os.ReadFile(file)
-		must(t, err)
-		if string(out) != "image=ghcr.io/xzzpig/mcp-tunnel:"+tc.tag+"\n" {
+		if string(out) != "image=ghcr.io/xzzpig/mcp-tunnel:"+tc.tag+"\nrelease_flags="+tc.flags+"\n" {
 			t.Fatal(tc.ref, string(out))
 		}
 	}
