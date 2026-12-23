@@ -309,3 +309,72 @@ func TestUpstreamSubscriptionLoss(t *testing.T) {
 		}
 	}
 }
+
+func TestControlSubscriptionLoss(t *testing.T) {
+	for _, action := range []string{"stop", "restart"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			s := mcp.NewServer(app, &mcp.ServerOptions{
+				SubscribeHandler:   func(context.Context, *mcp.SubscribeRequest) error { return nil },
+				UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil },
+			})
+			s.AddResource(&mcp.Resource{URI: "demo://news", Name: "news"}, nil)
+			f := serveUpstream(t, s)
+			const uri = "gateway://home/demo/demo://news"
+			control := func(op string) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(ctx, "POST", f.url+"/api/agents/home/servers/demo/"+op, nil)
+				must(t, err)
+				req.Header.Set("Authorization", "Bearer "+f.admin)
+				resp, err := http.DefaultClient.Do(req)
+				must(t, err)
+				resp.Body.Close()
+				if resp.StatusCode != 200 {
+					t.Fatal(op, resp.Status)
+				}
+			}
+			waitStatus := func(status string) {
+				waitFor(t, func() bool {
+					f.r.mu.Lock()
+					defer f.r.mu.Unlock()
+					return f.r.devices["home"].catalogs["demo"].Status == status
+				})
+			}
+			// A former subscriber must keep its downstream session.
+			other := f.client(t, "/home/demo")
+			must(t, other.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			must(t, other.Unsubscribe(ctx, &mcp.UnsubscribeParams{URI: uri}))
+			first := f.client(t, "/home/demo")
+			must(t, first.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			control(action)
+			closed := make(chan struct{})
+			go func() { first.Wait(); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(7 * time.Second):
+				t.Fatal("subscribed downstream stayed open after", action)
+			}
+			if action == "stop" {
+				waitStatus("stopped")
+				control("start")
+			}
+			waitStatus("online")
+			must(t, other.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			events := make(chan string, 1)
+			c := mcp.NewClient(app, &mcp.ClientOptions{ResourceUpdatedHandler: func(_ context.Context, q *mcp.ResourceUpdatedNotificationRequest) { events <- q.Params.URI }})
+			fresh, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+			must(t, err)
+			defer fresh.Close()
+			must(t, fresh.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+			must(t, s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
+			select {
+			case got := <-events:
+				if got != uri {
+					t.Fatal(got)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("no notification after resubscribing")
+			}
+		})
+	}
+}

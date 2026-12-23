@@ -54,9 +54,9 @@ An Agent maintains a discovery connection for each service. Calls use a separate
 
 Agent 的发现连接独立于业务会话。发现异常会拒绝新请求并取消排队，不中断已执行的调用。主动停止或重启时会分别取消阻塞的发现请求和已执行的调用。Relay 每 30 秒检查一次空闲超过 15 分钟的会话。有订阅且 SSE 连接正常时无需额外 POST 保活，最后一条 SSE 连接断开后重新计时。即使服务发现持续失败，Agent 也会每 45 秒检查并回收空闲超过 20 分钟的业务会话，保留有进行中调用或订阅的会话。隧道重连时，Agent 向 Relay 核对全部业务会话的绑定，释放失效会话。定期核对仅覆盖有订阅的会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。目录通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。在线刷新时若资源模板查询超时，Agent 会保留旧模板并发布其他目录变更。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
 
-If an upstream session with active subscriptions ends unexpectedly, the Agent notifies the Relay, which closes the affected downstream MCP session. The client must reconnect and resubscribe, including to other resources on that session. The Agent keeps the notification in memory until the Relay acknowledges it or confirms that the binding is gone. It resends unconfirmed notifications on tunnel reconnect. Pending notifications do not survive Agent restarts. Upgrade both components for explicit acknowledgements.
+When an upstream session with active subscriptions ends unexpectedly or an administrator stops or restarts its service, the Agent notifies the Relay to close the affected downstream MCP session. Clients without subscriptions to that service keep their downstream sessions. The client must reconnect and resubscribe, including to other resources on that session. The Agent keeps the notification in memory until the Relay acknowledges it or confirms that the binding is gone. It resends unconfirmed notifications on tunnel reconnect. Pending notifications do not survive Agent restarts. Upgrade both components for explicit acknowledgements.
 
-有订阅的上游会话意外结束时，Agent 会通知 Relay 关闭对应的下游 MCP 会话。客户端需重新连接并恢复该会话的全部订阅，包括同一会话中其他服务的订阅。Agent 会在内存中保留通知，直到 Relay 确认已处理或绑定已释放。隧道重连时会补发未确认的通知，Agent 重启后不保留这些记录。显式回执需同时更新 Agent 和 Relay。
+当有订阅的上游会话意外结束，或管理员停止、重启该服务时，Agent 会通知 Relay 关闭对应的下游 MCP 会话。未订阅该服务资源或已全部退订的客户端保留下游会话。客户端需重新连接并恢复该会话的全部订阅，包括同一会话中其他服务的订阅。Agent 会在内存中保留通知，直到 Relay 确认已处理或绑定已释放。隧道重连时会补发未确认的通知，Agent 重启后不保留这些记录。显式回执需同时更新 Agent 和 Relay。
 
 ## Troubleshooting · 排查问题
 

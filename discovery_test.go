@@ -161,7 +161,7 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
 	defer up.Close()
 	w := onlineWorker()
-	defer w.clear(true)
+	defer w.clear(clearShutdown)
 	w.cfg.URL = up.URL
 	f := setup(t)
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
@@ -190,7 +190,7 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 			s.last = time.Now().Add(-21 * time.Minute)
 		}
 		w.mu.Unlock()
-		w.clear(false)
+		w.clear(clearIdle)
 	}
 	expire()
 	w.checkSessions(p, false)

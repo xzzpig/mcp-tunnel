@@ -303,14 +303,26 @@ func (s *localSession) close() {
 	s.client.Close()
 }
 
-func (w *worker) clear(all bool) {
+type clearReason int
+
+const (
+	clearIdle clearReason = iota
+	clearControl
+	clearShutdown
+)
+
+func (w *worker) clear(reason clearReason) {
 	var closing sync.WaitGroup
 	w.mu.Lock()
 	for id, s := range w.sessions {
-		if all || s.ready == nil && s.active == 0 && len(s.subscriptions) == 0 && time.Since(s.last) > 20*time.Minute {
+		if reason != clearIdle || s.ready == nil && s.active == 0 && len(s.subscriptions) == 0 && time.Since(s.last) > 20*time.Minute {
 			delete(w.sessions, id)
 			s.cancel()
 			if s.ready == nil {
+				if reason == clearControl && (len(s.subscriptions) > 0 || s.active > 0) {
+					// A subscribe may still be completing. Don't block cleanup on the Relay ack.
+					go w.notifyLostSubscriptions(id, s)
+				}
 				closing.Go(s.close)
 			}
 		}
@@ -355,7 +367,7 @@ func (w *worker) maintain(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			w.clear(false)
+			w.clear(clearIdle)
 			if p := w.agent.link.Load(); p != nil {
 				w.checkSessions(p, false)
 			}
@@ -364,7 +376,7 @@ func (w *worker) maintain(ctx context.Context) {
 }
 
 func (w *worker) run(ctx context.Context) {
-	defer w.clear(true)
+	defer w.clear(clearShutdown)
 	var maintenance sync.WaitGroup
 	maintenance.Go(func() { w.maintain(ctx) })
 	defer maintenance.Wait()
@@ -396,7 +408,11 @@ func (w *worker) run(ctx context.Context) {
 		w.publish(&Catalog{Status: "offline"})
 		if interrupted {
 			// Cancel admitted calls before waiting for discovery transport cleanup.
-			w.clear(true)
+			if action == "stop" || action == "restart" {
+				w.clear(clearControl)
+			} else {
+				w.clear(clearShutdown)
+			}
 			<-done
 			delay = time.Second
 		} else {
@@ -405,7 +421,7 @@ func (w *worker) run(ctx context.Context) {
 				return
 			case action = <-w.control:
 				if action != "start" {
-					w.clear(true)
+					w.clear(clearControl)
 				}
 			case <-time.After(delay):
 				delay = min(delay*2, 30*time.Second)
@@ -490,6 +506,10 @@ func (w *worker) watchSession(id string, s *localSession) {
 	s.cancel()
 	w.mu.Unlock()
 
+	w.notifyLostSubscriptions(id, s)
+}
+
+func (w *worker) notifyLostSubscriptions(id string, s *localSession) {
 	// Let admitted subscribe/unsubscribe calls record their final result.
 	s.calls.Wait()
 	if len(s.subscriptions) == 0 {
