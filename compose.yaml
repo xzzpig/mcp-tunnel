@@ -1,0 +1,14 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      ADMIN_KEY: ${ADMIN_KEY:?Set ADMIN_KEY}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - gateway:/data
+    read_only: true
+    cap_drop: [ALL]
+volumes:
+  gateway: {}

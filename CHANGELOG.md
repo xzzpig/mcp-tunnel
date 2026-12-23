@@ -1,0 +1,12 @@
+# Changelog
+
+## Unreleased · 1.0.0-rc.1
+
+First standalone development snapshot of MCP Tunnel.
+
+- One native executable for the Relay, Agent and local demo on Linux, macOS and Windows.
+- Outbound WebSocket connections, scoped MCP endpoints, client grants, aliases and virtual groups.
+- Embedded management console, one-time device pairing, persistent policies and Prometheus metrics.
+- Streamable HTTP, legacy SSE and stdio upstreams with tool, prompt and resource support.
+
+See the [upgrade guide](docs/upgrade.md) before migrating an existing deployment.

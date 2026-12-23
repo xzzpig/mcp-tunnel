@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./config.schema.json
+name: home
+relay: http://127.0.0.1:3000
+token: ${DEVICE_KEY}
+servers:
+  demo:
+    command: ["./mcp-tunnel", "demo"]
+    concurrency: 2
+    timeout: 30s
+  # cua:
+  #   url: http://127.0.0.1:8000/mcp
+  #   headers:
+  #     Authorization: Bearer ${CUA_TOKEN}
+  #   concurrency: 1
+  #   timeout: 3m

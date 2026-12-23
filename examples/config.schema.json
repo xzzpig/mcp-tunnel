@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MCP Tunnel",
+  "type": "object",
+  "oneOf": [{"required":["admin"]},{"required":["name","relay","token","servers"]}],
+  "additionalProperties": false,
+  "properties": {
+    "admin": {"type":"string"},
+    "listen": {"type":"string"},
+    "state": {"type":"string"},
+    "agents": {"$ref":"#/$defs/strings"},
+    "aliases": {"$ref":"#/$defs/strings"},
+    "groups": {"$ref":"#/$defs/grants"},
+    "clients": {"type":"object","additionalProperties":{"type":"object","required":["token","allow"],"properties":{"token":{"type":"string"},"allow":{"$ref":"#/$defs/list"}},"additionalProperties":false}},
+    "oidc": {"type":"object","required":["issuer","audience","public","users"],"properties":{"issuer":{"type":"string"},"audience":{"type":"string"},"public":{"type":"string"},"users":{"$ref":"#/$defs/grants"}},"additionalProperties":false},
+    "name": {"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$"},
+    "relay":{"type":"string"},
+    "token":{"type":"string"},
+    "servers":{"type":"object","additionalProperties":{"$ref":"#/$defs/service"}}
+  },
+  "$defs":{
+    "strings":{"type":"object","additionalProperties":{"type":"string"}},
+    "list":{"type":"array","items":{"type":"string"}},
+    "grants":{"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
+    "service":{
+      "type":"object","oneOf":[{"required":["command"]},{"required":["url"]}],"additionalProperties":false,
+      "properties":{
+        "url":{"type":"string"},"command":{"$ref":"#/$defs/list"},"dir":{"type":"string"},
+        "sse":{"type":"boolean"},"headers":{"$ref":"#/$defs/strings"},"env":{"$ref":"#/$defs/strings"},
+        "timeout":{"type":"string"},"concurrency":{"type":"integer","minimum":1,"maximum":4096},"callbacks":{"type":"boolean"}
+      }
+    }
+  }
+}

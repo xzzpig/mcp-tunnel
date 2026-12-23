@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./config.schema.json
+listen: 127.0.0.1:3000
+state: gateway.state.json
+admin: ${ADMIN_KEY}
+agents:
+  home: ${DEVICE_KEY}
+clients:
+  assistant:
+    token: ${CLIENT_KEY}
+    allow:
+      - home/demo/hello
+      - home/demo/@resources
+      - home/demo/@prompts
+groups:
+  desk:
+    - home/demo/hello
+aliases:
+  home/demo/hello: greet

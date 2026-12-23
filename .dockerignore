@@ -1,0 +1,8 @@
+**
+!bin/
+!bin/mcp-tunnel-linux-*
+!bin/ca-certificates.crt
+!deploy/
+!deploy/data/
+!deploy/data/.keep
+!deploy/relay.yaml

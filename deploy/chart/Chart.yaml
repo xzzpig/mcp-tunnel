@@ -1,0 +1,4 @@
+apiVersion: v2
+name: mcp-tunnel
+version: 1.0.0-rc.1
+appVersion: "1.0.0-rc.1"

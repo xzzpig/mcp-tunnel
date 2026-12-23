@@ -1,0 +1,621 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type State struct {
+	Agents  map[string]string
+	Clients map[string]Client
+	Groups  map[string][]string
+}
+type device struct {
+	link     *Peer
+	catalogs map[string]*Catalog
+	since    time.Time
+}
+type pairing struct {
+	Name    string
+	Expires time.Time
+}
+type logEntry struct {
+	At                         time.Time
+	ID, Client, Method, Target string
+	Millis                     int64
+	Failed                     bool
+}
+type Relay struct {
+	mu                                      sync.Mutex
+	path                                    string
+	cfg                                     Config
+	state                                   State
+	verifier                                *oidc.IDTokenVerifier
+	devices                                 map[string]*device
+	codes                                   map[string]pairing
+	views                                   map[string]*view
+	bindings                                sync.Map
+	audit                                   []logEntry
+	calls, failed, joins, inflight, elapsed atomic.Int64
+}
+
+func (r *Relay) agentKey(n string) string {
+	if x := r.cfg.Agents[n]; x != "" {
+		return x
+	}
+	return r.state.Agents[n]
+}
+
+func (r *Relay) group(n string) ([]string, bool) {
+	x, ok := r.cfg.Groups[n]
+	if !ok {
+		x, ok = r.state.Groups[n]
+	}
+	return x, ok
+}
+
+func bearer(q *http.Request) string {
+	v, ok := strings.CutPrefix(q.Header.Get("Authorization"), "Bearer ")
+	if !ok || v == "" {
+		return ""
+	}
+	return digest(v)
+}
+
+func (r *Relay) notify() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, v := range r.views {
+		v.index = nil
+		select {
+		case v.dirty <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
+	name := q.PathValue("name")
+	r.mu.Lock()
+	key := r.agentKey(name)
+	r.mu.Unlock()
+	if !equal(key, bearer(q)) {
+		w.WriteHeader(401)
+		return
+	}
+	ws, e := websocket.Accept(w, q, nil)
+	if e != nil {
+		return
+	}
+	p := peer(q.Context(), ws)
+	d := &device{p, map[string]*Catalog{}, time.Now()}
+	r.mu.Lock()
+	if key != r.agentKey(name) {
+		r.mu.Unlock()
+		p.stop()
+		ws.CloseNow()
+		return
+	}
+	if old := r.devices[name]; old != nil {
+		old.link.stop()
+	}
+	r.devices[name] = d
+	r.joins.Add(1)
+	r.mu.Unlock()
+	r.notify()
+	p.run(func(ctx context.Context, f Frame) (any, error) {
+		if !idRE.MatchString(f.Service) {
+			return nil, errors.New("invalid service")
+		}
+		if f.Kind == "catalog" {
+			var c Catalog
+			if json.Unmarshal(f.Data, &c) != nil || slices.Contains(c.Tools, nil) || slices.Contains(c.Prompts, nil) || slices.Contains(c.Resources, nil) || slices.Contains(c.Templates, nil) {
+				p.stop()
+				return nil, nil
+			}
+			r.mu.Lock()
+			d.catalogs[f.Service] = &c
+			r.mu.Unlock()
+			r.notify()
+			return nil, nil
+		}
+		return r.callback(ctx, name, p, f)
+	})
+	r.mu.Lock()
+	if r.devices[name] == d {
+		delete(r.devices, name)
+	}
+	r.mu.Unlock()
+	r.notify()
+}
+
+func (r *Relay) identity(q *http.Request) (string, []string, bool) {
+	key := bearer(q)
+	if key == "" {
+		return "", nil, false
+	}
+	r.mu.Lock()
+	for _, clients := range []map[string]Client{r.cfg.Clients, r.state.Clients} {
+		for n, c := range clients {
+			if equal(c.Token, key) {
+				r.mu.Unlock()
+				return "key:" + n, c.Allow, true
+			}
+		}
+	}
+	v := r.verifier
+	r.mu.Unlock()
+	if v != nil {
+		token, e := v.Verify(q.Context(), strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer "))
+		if e == nil && token.Subject != "" {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			rules, ok := r.cfg.OIDC.Users[token.Subject]
+			return "oidc:" + token.Subject, rules, ok && v == r.verifier
+		}
+	}
+	return "", nil, false
+}
+
+type view struct {
+	// The relay mutex guards the index. Invalidate it on each catalog change.
+	index  map[string]target
+	listed *mcp.ListToolsResult
+
+	r                                 *Relay
+	principal, device, service, group string
+	grants, filter                    []string
+	server                            *mcp.Server
+	http                              http.Handler
+	dirty                             chan struct{}
+	done                              chan struct{}
+}
+
+func (v *view) permit(d, s, t string) bool {
+	return (v.device == "" || d == v.device) && (v.service == "" || s == v.service) && allowed(v.grants, d, s, t) && (v.group == "" || allowed(v.filter, d, s, t))
+}
+
+func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
+	user, grants, ok := r.identity(q)
+	if !ok {
+		r.mu.Lock()
+		public := r.cfg.OIDC.Public
+		r.mu.Unlock()
+		challenge := "Bearer"
+		if public != "" {
+			challenge += " resource_metadata=\"" + strings.TrimSuffix(public, "/") + "/.well-known/oauth-protected-resource\""
+		}
+		w.Header().Set("WWW-Authenticate", challenge)
+		w.WriteHeader(401)
+		return
+	}
+	d, s := q.PathValue("device"), q.PathValue("service")
+	if d != "" && !idRE.MatchString(d) || s != "" && !idRE.MatchString(s) {
+		w.WriteHeader(404)
+		return
+	}
+	key := user + "\x00" + q.URL.Path
+	r.mu.Lock()
+	if !r.valid(user, bearer(q), grants) {
+		r.mu.Unlock()
+		w.WriteHeader(403)
+		return
+	}
+	v := r.views[key]
+	if v == nil {
+		v = &view{r: r, principal: user, grants: grants, dirty: make(chan struct{}, 1), done: make(chan struct{})}
+		if d == "groups" {
+			v.group = s
+			v.filter, ok = r.group(s)
+			if !ok {
+				r.mu.Unlock()
+				w.WriteHeader(404)
+				return
+			}
+		} else {
+			v.device = d
+			v.service = s
+			if d != "" {
+				match := false
+				for _, rule := range grants {
+					a := strings.Split(rule, "/")
+					if (a[0] == "*" || a[0] == d) && (s == "" || a[1] == "*" || a[1] == s) {
+						match = true
+						break
+					}
+				}
+				if !match {
+					r.mu.Unlock()
+					w.WriteHeader(403)
+					return
+				}
+			}
+		}
+		if len(r.views) >= 2048 {
+			r.mu.Unlock()
+			w.WriteHeader(503)
+			return
+		}
+		v.init()
+		r.views[key] = v
+	}
+	r.mu.Unlock()
+	v.http.ServeHTTP(w, q)
+}
+
+func (r *Relay) valid(user, key string, rs []string) bool {
+	if n, ok := strings.CutPrefix(user, "key:"); ok {
+		c, found := r.cfg.Clients[n]
+		if !found {
+			c, found = r.state.Clients[n]
+		}
+		return found && equal(c.Token, key) && slices.Equal(c.Allow, rs)
+	}
+	a, ok := r.cfg.OIDC.Users[strings.TrimPrefix(user, "oidc:")]
+	return ok && slices.Equal(a, rs)
+}
+
+func (v *view) init() {
+	caps := &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{ListChanged: true}, Prompts: &mcp.PromptCapabilities{ListChanged: true}, Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true}}
+	v.server = mcp.NewServer(app, &mcp.ServerOptions{Capabilities: caps,
+		SubscribeHandler: func(ctx context.Context, q *mcp.SubscribeRequest) error {
+			_, e := v.route(ctx, "resources/subscribe", q)
+			return e
+		},
+		UnsubscribeHandler: func(ctx context.Context, q *mcp.UnsubscribeRequest) error {
+			_, e := v.route(ctx, "resources/unsubscribe", q)
+			return e
+		},
+	})
+	v.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, m string, req mcp.Request) (mcp.Result, error) {
+			switch m {
+			case "tools/list", "resources/list", "resources/templates/list", "prompts/list", "tools/call", "prompts/get", "resources/read":
+				return v.route(ctx, m, req)
+			}
+			return next(ctx, m, req)
+		}
+	})
+	v.http = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, &mcp.StreamableHTTPOptions{SessionTimeout: 15 * time.Minute})
+	v.dirty <- struct{}{}
+	go v.watch()
+}
+
+// Mirror authorized catalog keys in the SDK so both legacy SSE and modern
+// subscription listeners receive change events. Middleware serves the original
+// schemas and rechecks access on every call.
+func (v *view) watch() {
+	previous := map[string]string{}
+	for {
+		select {
+		case <-v.done:
+			for s := range v.server.Sessions() {
+				s.Close()
+			}
+			return
+		case <-v.dirty:
+			current := map[string]string{}
+			changed := func(k string, item any) bool {
+				current[k] = digest(string(encode(item)))
+				return previous[k] != current[k]
+			}
+			if list, _, e := v.resolve("tools/list", ""); e == nil {
+				for _, x := range list.(*mcp.ListToolsResult).Tools {
+					if changed("t"+x.Name, x) {
+						v.server.AddTool(&mcp.Tool{Name: x.Name, InputSchema: map[string]any{"type": "object"}}, nil)
+					}
+				}
+			}
+			if list, _, e := v.resolve("prompts/list", ""); e == nil {
+				for _, x := range list.(*mcp.ListPromptsResult).Prompts {
+					if changed("p"+x.Name, x) {
+						v.server.AddPrompt(x, nil)
+					}
+				}
+			}
+			if list, _, e := v.resolve("resources/list", ""); e == nil {
+				for _, x := range list.(*mcp.ListResourcesResult).Resources {
+					if _, e := url.Parse(x.URI); e == nil && changed("r"+x.URI, x) {
+						v.server.AddResource(x, nil)
+					}
+				}
+			}
+			for k := range previous {
+				if _, ok := current[k]; !ok {
+					switch k[0] {
+					case 't':
+						v.server.RemoveTools(k[1:])
+					case 'p':
+						v.server.RemovePrompts(k[1:])
+					case 'r':
+						v.server.RemoveResources(k[1:])
+					}
+				}
+			}
+			previous = current
+		}
+	}
+}
+
+type target struct {
+	device, service, original string
+	link                      *Peer
+}
+
+func (t target) prefix() string { return "gateway://" + t.device + "/" + t.service + "/" }
+func (v *view) name(d, s, n string) string {
+	if v.service != "" {
+		return n
+	}
+	if v.device != "" {
+		return s + "__" + n
+	}
+	return d + "__" + s + "__" + n
+}
+
+var denied = errors.New("unknown or unauthorized item")
+
+func (v *view) resolve(m, name string) (mcp.Result, target, error) {
+	r := v.r
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	select {
+	case <-v.done:
+		return nil, target{}, denied
+	default:
+	}
+	if v.index != nil {
+		if m == "tools/list" {
+			return v.listed, target{}, nil
+		}
+		if m == "tools/call" {
+			t, ok := v.index[name]
+			if !ok {
+				return nil, target{}, denied
+			}
+			return nil, t, nil
+		}
+	}
+	tools := &mcp.ListToolsResult{Tools: []*mcp.Tool{}}
+	prompts := &mcp.ListPromptsResult{Prompts: []*mcp.Prompt{}}
+	resources := &mcp.ListResourcesResult{Resources: []*mcp.Resource{}}
+	templates := &mcp.ListResourceTemplatesResult{ResourceTemplates: []*mcp.ResourceTemplate{}}
+	var hit target
+	seen := map[string]target{}
+	for d, dev := range r.devices {
+		for s, c := range dev.catalogs {
+			if c.Status != "online" {
+				continue
+			}
+			t := target{d, s, "", dev.link}
+			switch m {
+			case "tools/list", "tools/call":
+				for _, tool := range c.Tools {
+					n := tool.Name
+					if !nameRE.MatchString(n) || !v.permit(d, s, n) {
+						continue
+					}
+					a := r.cfg.Aliases[d+"/"+s+"/"+n]
+					if a == "" {
+						a = n
+					}
+					exposed := v.name(d, s, a)
+					if len(exposed) > 128 {
+						continue
+					}
+					if _, exists := seen[exposed]; exists {
+						return nil, hit, errors.New("tool alias collision")
+					}
+					entry := t
+					entry.original = n
+					seen[exposed] = entry
+					if name == exposed {
+						hit = entry
+					}
+					x := *tool
+					x.Name = exposed
+					tools.Tools = append(tools.Tools, &x)
+				}
+			case "prompts/list", "prompts/get":
+				if !v.permit(d, s, "@prompts") {
+					continue
+				}
+				for _, p := range c.Prompts {
+					x := *p
+					x.Name = v.name(d, s, x.Name)
+					prompts.Prompts = append(prompts.Prompts, &x)
+					if name == x.Name {
+						hit = t
+						hit.original = p.Name
+					}
+				}
+			default:
+				if !v.permit(d, s, "@resources") {
+					continue
+				}
+				if suffix, ok := strings.CutPrefix(name, t.prefix()); ok && suffix != "" {
+					hit = t
+					hit.original = suffix
+				}
+				for _, p := range c.Resources {
+					x := *p
+					x.URI = t.prefix() + p.URI
+					resources.Resources = append(resources.Resources, &x)
+				}
+				for _, p := range c.Templates {
+					x := *p
+					x.URITemplate = t.prefix() + p.URITemplate
+					templates.ResourceTemplates = append(templates.ResourceTemplates, &x)
+				}
+			}
+		}
+	}
+	if m == "tools/list" || m == "tools/call" {
+		v.index = seen
+		v.listed = tools
+		slices.SortFunc(tools.Tools, func(a, b *mcp.Tool) int { return strings.Compare(a.Name, b.Name) })
+	}
+	switch m {
+	case "tools/list":
+		return tools, hit, nil
+	case "prompts/list":
+		return prompts, hit, nil
+	case "resources/list":
+		return resources, hit, nil
+	case "resources/templates/list":
+		return templates, hit, nil
+	}
+	if hit.link == nil {
+		return nil, hit, denied
+	}
+	return nil, hit, nil
+}
+
+// Bind each downstream session to a distinct upstream session per service.
+type binding struct {
+	session *mcp.ServerSession
+	target  target
+	view    *view
+}
+
+func (v *view) bind(s *mcp.ServerSession, t target) string {
+	r := v.r
+	id := digest(v.principal + "\x00" + s.ID() + "\x00" + t.prefix())
+	if s.ID() == "" {
+		id = secret()
+	}
+	b := &binding{s, t, v}
+	if _, loaded := r.bindings.LoadOrStore(id, b); !loaded {
+		go func() {
+			s.Wait()
+			r.bindings.Delete(id)
+			r.mu.Lock()
+			d := r.devices[t.device]
+			r.mu.Unlock()
+			if d != nil {
+				d.link.send(Frame{Kind: "release", Session: id, Service: t.service})
+			}
+		}()
+	}
+	return id
+}
+
+func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Result, err error) {
+	var p map[string]json.RawMessage
+	if e := json.Unmarshal(encode(req.GetParams()), &p); e != nil {
+		return nil, e
+	}
+	field := "name"
+	if strings.HasPrefix(m, "resources/") {
+		field = "uri"
+	}
+	var name string
+	json.Unmarshal(p[field], &name)
+	list, t, e := v.resolve(m, name)
+	if e != nil || list != nil {
+		return list, e
+	}
+	r := v.r
+	start := time.Now()
+	r.inflight.Add(1)
+	defer func() {
+		r.inflight.Add(-1)
+		r.calls.Add(1)
+		r.elapsed.Add(time.Since(start).Nanoseconds())
+		failed := err != nil
+		if res, ok := out.(*mcp.CallToolResult); ok && res.IsError {
+			failed = true
+		}
+		if failed {
+			r.failed.Add(1)
+		}
+		entry := logEntry{start, secret()[:16], v.principal, m, t.device + "/" + t.service, time.Since(start).Milliseconds(), failed}
+		if field == "name" && nameRE.MatchString(t.original) {
+			entry.Target += "/" + t.original
+		}
+		slog.Info("request", "event", entry)
+		r.mu.Lock()
+		r.audit = append(r.audit, entry)
+		if len(r.audit) > 200 {
+			r.audit = r.audit[1:]
+		}
+		r.mu.Unlock()
+	}()
+	p[field] = encode(t.original)
+	switch m {
+	case "tools/call":
+		out = new(mcp.CallToolResult)
+	case "prompts/get":
+		out = new(mcp.GetPromptResult)
+	case "resources/read":
+		out = new(mcp.ReadResourceResult)
+	default:
+		out = new(mcp.ResultBase)
+	}
+	id := v.bind(req.GetSession().(*mcp.ServerSession), t)
+	e = t.link.call(ctx, Frame{Session: id, Service: t.service, Method: m, Data: encode(p)}, out)
+	if e != nil {
+		return nil, e
+	}
+	if data, ok := out.(*mcp.ReadResourceResult); ok {
+		for _, item := range data.Contents {
+			if item != nil {
+				item.URI = t.prefix() + item.URI
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, error) {
+	value, ok := r.bindings.Load(f.Session)
+	if !ok {
+		return nil, denied
+	}
+	b := value.(*binding)
+	t := b.target
+	if t.device != d || t.service != f.Service {
+		return nil, denied
+	}
+	r.mu.Lock()
+	current := r.devices[d]
+	r.mu.Unlock()
+	if current == nil || current.link != p {
+		return nil, denied
+	}
+	s := b.session
+	switch f.Kind {
+	case "progress":
+		var q mcp.ProgressNotificationParams
+		if json.Unmarshal(f.Data, &q) == nil {
+			return nil, s.NotifyProgress(ctx, &q)
+		}
+	case "updated":
+		var q mcp.ResourceUpdatedNotificationParams
+		if b.view.permit(d, t.service, "@resources") && json.Unmarshal(f.Data, &q) == nil {
+			q.URI = t.prefix() + q.URI
+			return nil, b.view.server.ResourceUpdated(ctx, &q)
+		}
+	case "call":
+		if f.Method == "sampling" {
+			return invoke(ctx, f.Data, s.CreateMessage)
+		}
+		if f.Method == "elicit" {
+			return invoke(ctx, f.Data, s.Elicit)
+		}
+	}
+	return nil, denied
+}

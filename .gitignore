@@ -1,0 +1,9 @@
+/mcp-tunnel
+/mcp-tunnel.exe
+/bin/
+/dist/
+/node_modules/
+*.local.yaml
+*.state.json
+.env
+/mcp-tunnel.local/
