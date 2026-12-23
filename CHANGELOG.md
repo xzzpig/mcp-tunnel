@@ -8,5 +8,3 @@ First standalone development snapshot of MCP Tunnel.
 - Outbound WebSocket connections, scoped MCP endpoints, client grants, aliases and virtual groups.
 - Embedded management console, browser-local YAML generator, read-only Relay, automatic config reload and Prometheus metrics.
 - Streamable HTTP, legacy SSE and stdio upstreams with tool, prompt and resource support.
-
-See the [upgrade guide](docs/upgrade.md) before migrating an existing deployment.

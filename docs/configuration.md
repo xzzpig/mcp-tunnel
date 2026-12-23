@@ -1,0 +1,169 @@
+# Configuration reference
+
+[Home](../README.md) · [简体中文](configuration.zh-CN.md) · [Deployment](deployment.md) · [Operations](operations.md)
+
+[Relay](#relay) · [Permissions](#permissions) · [OIDC](#oidc) · [Agent](#agent) · [CLI](#cli)
+
+## File format and secrets
+
+Use a separate file for each process. Supply one YAML document or JSON object with lowercase field names. Unknown fields, duplicate YAML keys and extra documents fail validation. The [JSON Schema](../examples/config.schema.json) helps editors. Always validate with the binary before deployment.
+
+Run `./mcp-tunnel key` separately for each credential. It prints 64 random hexadecimal characters. The Relay requires distinct admin, device and client keys of at least 32 bytes each. Treat all configuration files and generator downloads as secrets.
+
+```sh
+export ADMIN_KEY="$(./mcp-tunnel key)"
+export DEVICE_KEY="$(./mcp-tunnel key)"
+export CLIENT_KEY="$(./mcp-tunnel key)"
+./mcp-tunnel validate -mode relay -config examples/relay.yaml
+./mcp-tunnel validate -mode agent -config examples/agent.yaml
+```
+
+These exports are for a local trial. In production, supply only the variables each process needs. `${NAME}` expands once from the process environment, including inside strings. Names match `[A-Za-z_][A-Za-z0-9_]*`. Missing or empty referenced values fail validation. There is no automatic `.env` loading.
+
+Expansion applies to credentials, `listen`, `relay`, OIDC issuer, audience and public URL, service URLs, command arguments, working directories, header and environment values. IDs, rule lists, aliases, map keys, durations, numbers and booleans are literal.
+
+## Relay
+
+[Download the example](../examples/relay.yaml). This setup gives one client access to the demo and exposes one tool through the `desk` group.
+
+```yaml
+listen: 127.0.0.1:3000
+admin: ${ADMIN_KEY}
+agents:
+  home: ${DEVICE_KEY}
+clients:
+  assistant:
+    token: ${CLIENT_KEY}
+    allow:
+      - home/demo/hello
+      - home/demo/@resources
+      - home/demo/@prompts
+groups:
+  desk:
+    - home/demo/hello
+aliases:
+  home/demo/hello: greet
+```
+
+| Field | Type | Requirement and behavior |
+| --- | --- | --- |
+| `listen` | string | Default `127.0.0.1:3000`. Use `0.0.0.0:3000` in containers behind a trusted proxy. Restart to change. |
+| `admin` | string | Required. Console, management API and metrics Bearer key. |
+| `agents.<device>` | string | Device token matching Agent `token`. Empty map accepts no devices. |
+| `clients.<id>.token` | string | Required per static client. Send as `Authorization: Bearer <token>` to MCP. |
+| `clients.<id>.allow` | string[] | Allowed items. Use `[]` to deny all. Omitted grants also give no access. |
+| `groups.<id>` | string[] | Optional additional filter for a group endpoint. |
+| `aliases.<device/service/tool>` | string | Optional replacement for the original tool name before prefixing. Use exact paths. |
+| `oidc` | object | Optional external JWT verification. See [OIDC](#oidc). |
+
+Device, client, group and service IDs are case sensitive. Use 1–48 ASCII letters, digits, dots or hyphens and start with a letter or digit. Device ID `groups` is reserved. Use one active Agent per device ID.
+
+## Permissions
+
+Each rule has exactly three segments, `device/service/originalName`. Any matching rule grants access. A whole segment may be `*`. Partial globs and deny rules are unsupported. Permissions use the original name even when an alias exists.
+
+| Rule | Access |
+| --- | --- |
+| `home/demo/hello` | One tool |
+| `home/*/*` | All tools on home, including future services |
+| `*/demo/@resources` | All resources and templates for every demo service |
+| `home/demo/@prompts` | All prompts for one service |
+
+The last `*` matches tools only. Use separate rules for resources and prompts. Quote rules starting with `*` in YAML. A group intersects the caller's grants and cannot expand them. A group does not restrict other endpoints. Enforce any mandatory restriction in the caller's own grants.
+
+| Endpoint | Tool in the YAML above | Scope |
+| --- | --- | --- |
+| `/mcp` | `home__demo__greet` | All grants |
+| `/mcp/home` | `demo__greet` | One device |
+| `/mcp/home/demo` | `greet` | One service |
+| `/mcp/groups/desk` | `home__demo__greet` | Only `hello`, no resources or prompts |
+
+The `init` demo has no alias and exposes `hello`. Original tool names and aliases allow 1–128 ASCII letters, digits, underscores, dots and hyphens. Invalid originals and final names over 128 characters are omitted. Duplicate exposed tool names cause an error.
+
+## OIDC
+
+Add this block to the Relay file to accept signed JWTs alongside static keys. The provider must support discovery and publish signing keys. The client obtains its own token externally. The Relay checks signature, issuer, expiry and audience. It does not handle browser login, token issuance or opaque token introspection.
+
+```yaml
+oidc:
+  issuer: https://id.example.org
+  public: https://mcp.example.org
+  audience: mcp-tunnel-api
+  users:
+    user-123: ["home/demo/hello"]
+```
+
+| Field | Value when enabled |
+| --- | --- |
+| `oidc.issuer` | Provider issuer URL. An empty issuer disables verification. |
+| `oidc.public` | External Relay base URL without `/mcp`. Used for `/.well-known/oauth-protected-resource`. |
+| `oidc.audience` | Nonempty gateway audience matching `aud`. |
+| `oidc.users.<sub>` | Rule array keyed by the exact subject. Unlisted subjects are rejected. |
+
+## Agent
+
+[Download the demo](../examples/agent.yaml). The following file shows three transport options. Replace the example addresses and executable path. Only `demo` has grants in the Relay example.
+
+```yaml
+name: home
+relay: https://mcp.example.org
+token: ${DEVICE_KEY}
+servers:
+  demo:
+    command: ["./mcp-tunnel", "demo"]
+    dir: "."
+    env:
+      LANG: "C.UTF-8"
+    timeout: 30s
+    concurrency: 2
+  desktop:
+    url: http://127.0.0.1:8000/mcp
+    headers:
+      Authorization: "Bearer ${UPSTREAM_TOKEN}"
+    concurrency: 1
+    callbacks: false
+  legacy:
+    url: http://127.0.0.1:9000/sse
+    sse: true
+```
+
+| Field | Type | Requirement and behavior |
+| --- | --- | --- |
+| `name` | string | Required device ID from `agents`. |
+| `relay` | string | Required base URL without `/ws` or `/mcp`. The Agent appends `/ws/<name>`. |
+| `token` | string | Required device credential, at least 32 bytes. |
+| `servers` | map | Service ID to service configuration. Use `{}` for no services. |
+
+Relay and OIDC base URLs require HTTPS except for HTTP on `localhost`, `127.0.0.1` or `[::1]`. Embedded credentials are rejected. Use a clean base URL without query or fragment.
+
+### Service fields under `servers.<id>`
+
+Choose exactly one of `command` and `url` per service.
+
+| Field | Type | Default and constraints |
+| --- | --- | --- |
+| `command` | string[] | stdio executable followed by individual arguments. No implicit shell. Prefer absolute paths. |
+| `dir` | string | stdio working directory. Defaults to Agent working directory. |
+| `env` | map of strings | Extra stdio environment. Empty by default. |
+| `url` | string | Full HTTP(S) upstream endpoint. Redirects disabled. |
+| `headers` | map of strings | Extra upstream request headers. Empty by default. HTTP only. |
+| `sse` | boolean | Default `false` for Streamable HTTP. Set `true` for legacy SSE. |
+| `timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
+| `concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |
+| `callbacks` | boolean | Default `false`. Enable sampling and elicitation only for trusted services and compatible clients. |
+
+At runtime zero timeout or concurrency selects the default. Omit these fields to use defaults. The Agent passes through only nonempty `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP` and `LANG` before applying `env`. A stdio service needs one discovery process plus a process per active client session. Concurrency 1 does not limit process count.
+
+## CLI
+
+| Command or setting | Behavior |
+| --- | --- |
+| `init [-dir mcp-tunnel.local]` | Create a new directory with demo files. Existing directories are rejected. |
+| `key` / `version` | Print a new key or the binary version. |
+| `relay -config relay.yaml` | Start the gateway with a read-only file. |
+| `agent -config agent.yaml` | Start the outbound Agent and configured services. |
+| `demo` | Serve the built-in MCP example over stdio. |
+| `validate -mode agent -config agent.yaml` | Check local configuration. Default mode is `relay`. No connectivity or discovery tests. |
+| `TUNNEL_LOG_LEVEL` | Process environment setting. `DEBUG`, `INFO` (default), `WARN` or `ERROR`. JSON logs go to stderr. |
+
+The default `-config` path is `mcp-tunnel.yaml` relative to the process working directory. Both roles poll every three seconds and retain the last valid configuration. Restart for environment or listener changes. See [reload and session behavior](operations.md) and [container mounts](deployment.md).

@@ -1,0 +1,169 @@
+# 配置参考
+
+[首页](../README.zh-CN.md) · [English](configuration.md) · [部署](deployment.md) · [运维](operations.md)
+
+[Relay](#relay) · [权限与路由](#权限与路由) · [OIDC](#oidc) · [Agent](#agent) · [CLI](#cli)
+
+## 文件格式与密钥
+
+每个进程使用一份配置。文件为单个 YAML 文档或 JSON 对象，字段名使用小写。未知字段、重复的 YAML 键和多文档会导致校验失败。[JSON Schema](../examples/config.schema.json) 用于编辑器提示，部署前请用实际程序校验。
+
+每把密钥单独运行一次 `./mcp-tunnel key`，输出 64 位随机十六进制字符串。Relay 的管理、设备和客户端密钥各自至少 32 字节，不能重复。配置文件和生成器下载内容均需保密。
+
+```sh
+export ADMIN_KEY="$(./mcp-tunnel key)"
+export DEVICE_KEY="$(./mcp-tunnel key)"
+export CLIENT_KEY="$(./mcp-tunnel key)"
+./mcp-tunnel validate -mode relay -config examples/relay.yaml
+./mcp-tunnel validate -mode agent -config examples/agent.yaml
+```
+
+以上命令用于本机试用，正式部署时请分别给进程注入所需变量。`${NAME}` 可以嵌入字符串，从进程环境中展开一次。变量名须匹配 `[A-Za-z_][A-Za-z0-9_]*`。变量未定义或为空会导致校验失败，程序不会自动读取 `.env`。
+
+支持展开的字段包括各类密钥、`listen`、`relay`、OIDC 的 issuer、audience 和 public，以及服务 URL、命令及参数、工作目录、请求头值和环境变量值。设备名等标识符、授权规则、别名、映射键、时长、数字和布尔值不展开。
+
+## Relay
+
+[下载示例](../examples/relay.yaml)。以下配置允许一个客户端使用演示服务，并通过 `desk` 分组单独开放一个工具。
+
+```yaml
+listen: 127.0.0.1:3000
+admin: ${ADMIN_KEY}
+agents:
+  home: ${DEVICE_KEY}
+clients:
+  assistant:
+    token: ${CLIENT_KEY}
+    allow:
+      - home/demo/hello
+      - home/demo/@resources
+      - home/demo/@prompts
+groups:
+  desk:
+    - home/demo/hello
+aliases:
+  home/demo/hello: greet
+```
+
+| 字段 | 类型 | 必填条件与行为 |
+| --- | --- | --- |
+| `listen` | 字符串 | 默认 `127.0.0.1:3000`。容器经可信代理对外时可用 `0.0.0.0:3000`。修改需重启。 |
+| `admin` | 字符串 | 必填。用于管理台、管理 API 和指标的 Bearer 密钥。 |
+| `agents.<device>` | 字符串 | 设备密钥，须与 Agent 的 `token` 一致。未配置时不接受设备连接。 |
+| `clients.<id>.token` | 字符串 | 每个静态客户端必填。调用 MCP 时发送 `Authorization: Bearer <token>`。 |
+| `clients.<id>.allow` | 字符串数组 | 允许访问的项目。建议显式设置，空数组或省略时均无权限。 |
+| `groups.<id>` | 字符串数组 | 可选。仅用于对应分组入口的附加过滤条件。 |
+| `aliases.<device/service/tool>` | 字符串 | 可选。使用精确路径，在添加命名空间前替换原始工具名。 |
+| `oidc` | 对象 | 可选。外部 JWT 验证见 [OIDC](#oidc)。 |
+
+设备、客户端、分组和服务 ID 区分大小写，长度 1 至 48，仅支持 ASCII 字母、数字、点和短横线，首字符必须为字母或数字。设备名 `groups` 已保留。同一设备名只运行一个 Agent。
+
+## 权限与路由
+
+规则固定为 `设备/服务/原始名称` 三段，命中任意一条即允许。每段均可单独写成 `*`，不支持部分通配符和拒绝规则。设置别名后仍使用原名授权。
+
+| 规则 | 授权范围 |
+| --- | --- |
+| `home/demo/hello` | 仅一个工具 |
+| `home/*/*` | home 设备上的所有工具，包括后续新增服务 |
+| `*/demo/@resources` | 所有名为 demo 的服务的全部资源和模板 |
+| `home/demo/@prompts` | 一个服务的全部提示词 |
+
+末段的 `*` 只匹配工具。资源和提示词必须分别授权。YAML 中以 `*` 开头的规则要加引号。分组取调用方权限与分组规则的交集，无法提升权限。分组不会限制其他入口，需要强制执行的限制请直接写入调用方的授权。
+
+| 入口 | 上述 YAML 中的工具名 | 范围 |
+| --- | --- | --- |
+| `/mcp` | `home__demo__greet` | 全部授权 |
+| `/mcp/home` | `demo__greet` | 一台设备 |
+| `/mcp/home/demo` | `greet` | 单个服务 |
+| `/mcp/groups/desk` | `home__demo__greet` | 仅 `hello`，不含资源或提示词 |
+
+`init` 演示没有别名，工具名为 `hello`。工具原名和别名仅支持 1 至 128 个 ASCII 字母、数字、下划线、点或短横线。原名无效或最终名称超过 128 个字符时工具会被跳过。对外名称冲突会报错。
+
+## OIDC
+
+将以下片段合并到 Relay 文件，可同时接受签名 JWT 和静态密钥。身份提供方需支持自动发现并发布签名公钥。客户端自行从外部获取令牌。Relay 校验签名、签发方、有效期和受众，不提供浏览器登录、令牌签发或不透明令牌检查。
+
+```yaml
+oidc:
+  issuer: https://id.example.org
+  public: https://mcp.example.org
+  audience: mcp-tunnel-api
+  users:
+    user-123: ["home/demo/hello"]
+```
+
+| 字段 | 启用时的取值 |
+| --- | --- |
+| `oidc.issuer` | 身份提供方的签发地址。为空时关闭 OIDC。 |
+| `oidc.public` | Relay 公网根地址，不含 `/mcp`。用于生成 `/.well-known/oauth-protected-resource` 元数据。 |
+| `oidc.audience` | 网关专用受众，非空且须与令牌的 `aud` 匹配。 |
+| `oidc.users.<sub>` | 以令牌的 `sub` 精确值为键，值为规则数组。未列出的主体不能登录。 |
+
+## Agent
+
+[下载演示配置](../examples/agent.yaml)。以下示例展示三种传输方式，请替换示例地址和程序路径。上面的 Relay 示例只授权了 `demo` 服务。
+
+```yaml
+name: home
+relay: https://mcp.example.org
+token: ${DEVICE_KEY}
+servers:
+  demo:
+    command: ["./mcp-tunnel", "demo"]
+    dir: "."
+    env:
+      LANG: "C.UTF-8"
+    timeout: 30s
+    concurrency: 2
+  desktop:
+    url: http://127.0.0.1:8000/mcp
+    headers:
+      Authorization: "Bearer ${UPSTREAM_TOKEN}"
+    concurrency: 1
+    callbacks: false
+  legacy:
+    url: http://127.0.0.1:9000/sse
+    sse: true
+```
+
+| 字段 | 类型 | 必填条件与行为 |
+| --- | --- | --- |
+| `name` | 字符串 | 必填，对应 Relay 的 `agents` 中的设备 ID。 |
+| `relay` | 字符串 | 必填，网关根地址不带 `/ws` 或 `/mcp`。Agent 自动追加 `/ws/<name>`。 |
+| `token` | 字符串 | 必填，设备密钥至少 32 字节。 |
+| `servers` | 映射 | 服务 ID 到服务配置的映射。没有服务时写 `{}`。 |
+
+Relay 和 OIDC 地址要求 HTTPS，仅 `localhost`、`127.0.0.1` 和 `[::1]` 可以使用 HTTP。地址不能内嵌账号密码，建议使用不带查询参数和片段的根地址。
+
+### `servers.<id>` 服务字段
+
+每个服务必须在 `command` 和 `url` 中二选一。
+
+| 字段 | 类型 | 默认值与限制 |
+| --- | --- | --- |
+| `command` | 字符串数组 | stdio 可执行文件和逐项参数，不自动调用 shell。建议使用绝对路径。 |
+| `dir` | 字符串 | stdio 工作目录，默认继承 Agent 的工作目录。 |
+| `env` | 字符串映射 | stdio 子进程附加环境变量，默认空。 |
+| `url` | 字符串 | 上游 HTTP(S) 完整端点，不跟随重定向。 |
+| `headers` | 字符串映射 | 附加上游请求头，默认空，仅 HTTP 服务可用。 |
+| `sse` | 布尔值 | 默认 `false` 使用 Streamable HTTP。旧版 SSE 设为 `true`。 |
+| `timeout` | 时长 | 默认 `2m`，含排队时间。使用 Go 时长格式，如 `500ms`、`30s`、`1m30s`，不允许负值。 |
+| `concurrency` | 整数 | 每个服务默认 `8`，可设 1 至 4096。需要串行时设为 `1`。 |
+| `callbacks` | 布尔值 | 默认 `false`，仅为可信服务和支持采样、交互询问的客户端启用。 |
+
+运行时超时时长或并发为零会使用默认值，建议直接省略。Agent 只继承非空的 `PATH`、`HOME`、`USERPROFILE`、`SystemRoot`、`TEMP`、`TMP` 和 `LANG`，再应用 `env`。stdio 服务需要一个发现进程，每个活跃客户端会话另起一个进程。并发设为 1 也不会限制进程数量。
+
+## CLI
+
+| 命令或设置 | 用途 |
+| --- | --- |
+| `init [-dir mcp-tunnel.local]` | 创建新目录并生成演示配置，目录已存在时失败。 |
+| `key` / `version` | 输出新密钥或程序版本。 |
+| `relay -config relay.yaml` | 使用只读配置启动网关。 |
+| `agent -config agent.yaml` | 启动内网 Agent 及其服务。 |
+| `demo` | 通过 stdio 运行内置示例服务。 |
+| `validate -mode agent -config agent.yaml` | 校验本地配置，默认模式为 `relay`，不测试连通性和 OIDC 发现。 |
+| `TUNNEL_LOG_LEVEL` | 进程环境变量，可选 `DEBUG`、`INFO`（默认）、`WARN`、`ERROR`。JSON 日志输出到 stderr。 |
+
+`-config` 默认读取进程工作目录下的 `mcp-tunnel.yaml`。两端每 3 秒检查一次，配置错误时保留上次有效值。环境变量和监听地址变更需重启。详见[热重载和会话行为](operations.md)与[容器挂载](deployment.md)。
