@@ -27,9 +27,9 @@ Control requests return success once the Agent accepts the command into its queu
 
 Agent 确认命令入队后管理接口返回成功，实际执行结果请查看服务状态。队列满或未收到确认时返回 HTTP 502。超时后命令可能已执行，重试前请先检查状态。
 
-Each connection starts with `syncing: true` until the Agent finishes replaying all service catalogs. Batch actions return HTTP 409 during sync. Older Agents without the completion marker cannot enable batch actions. If a single retry loses its response, the console marks it `unknown` and removes the retry button.
+Each connection starts with `syncing: true` until the Agent finishes replaying all service catalogs. Batch actions return HTTP 409 during sync. Older Agents without the completion marker cannot enable batch actions. Starting a command from either the catalog or the results panel invalidates previous retries for the affected services. The console disables overlapping commands until a response arrives or the 15-second browser timeout expires. Missing or inconsistent reports are marked `unknown` with no retry button.
 
-每次连接后设备都会先进入 `syncing: true` 状态。Agent 发完所有服务清单并确认同步完成前，批量操作返回 HTTP 409。旧版 Agent 不发送完成标记，需同步升级才能使用批量操作。单项重试丢失响应时，管理台会显示结果未知并移除重试按钮。
+每次连接后设备都会先进入 `syncing: true` 状态。Agent 发完所有服务清单并确认同步完成前，批量操作返回 HTTP 409。旧版 Agent 不发送完成标记，需同步升级才能使用批量操作。从目录或结果面板发出命令时，管理台会立即移除受影响服务的旧重试按钮，收到回执或浏览器等待 15 秒超时前禁用冲突命令。回执丢失或矛盾时显示结果未知，不提供重试按钮。
 
 The JSON response includes `action`, `success` and a `results` map keyed by service. Commands run in service name order within a shared 10-second budget. Rejecting one command does not abort later commands. Retry only `rejected` or `not_sent` items. Keep Agent and Relay on matching builds. Agents predating acknowledgements can execute commands without reporting success.
 

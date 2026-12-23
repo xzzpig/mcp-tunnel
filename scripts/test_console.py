@@ -81,6 +81,8 @@ def check_generator(page, binary, directory):
 
 def check_control(page):
     calls = []
+    held = []
+    hold = False
     syncing = True
     # HTTP status, success flag and actual per-service states must agree.
     invalid = {
@@ -96,12 +98,15 @@ def check_control(page):
     def respond(route):
         path = route.request.url.split("/api", 1)[1]
         if not path:
-            route.fulfill(json={"agents": {"home": {"online": True, "syncing": syncing}}, "calls": 0,
+            route.fulfill(json={"agents": {"home": {"online": True, "syncing": syncing,
+                                "services": {"b": {"Status": "online"}, "d": {"Status": "online"}}}}, "calls": 0,
                                 "inflight": 0, "failed": 0})
             return
         calls.append(path)
         target = path.split("/")[-2]
-        if path == "/agents/home/restart":
+        if hold and target in ("b", "d"):
+            held.append(route)
+        elif path == "/agents/home/restart":
             states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent",
                       "e": "rejected", "f": "rejected"}
             states.update(dict.fromkeys(invalid, "rejected"))
@@ -146,6 +151,34 @@ def check_control(page):
     assert calls == ["/agents/home/restart"] + [
         f"/agents/home/servers/{name}/restart" for name in ["b", "d", "e", "f", *invalid]
     ]
+
+    # A catalog command supersedes the batch retry even on malformed responses.
+    batch = page.get_by_text("重启全部", exact=True)
+    batch.click()
+    b = page.locator("#commands .item", has_text="home/b")
+    d = page.locator("#commands .item", has_text="home/d")
+    b.get_by_text("重试重启", exact=True).wait_for()
+    hold = True
+    def restart(service):
+        return page.locator("#body .item", has_text="/mcp/home/" + service).get_by_text("重启", exact=True)
+    restart("b").click()
+    assert b.locator("button").count() == 0
+    assert restart("b").is_disabled() and batch.is_disabled()
+    page.click("#refresh")
+    assert restart("b").is_disabled()
+    assert d.locator("button").is_enabled()
+    restart("d").click()
+    d.get_by_text("处理中", exact=True).wait_for()
+    assert len(held) == 2
+    held[1].fulfill(json={"success": True, "action": "restart",
+                          "results": {"d": {"status": "accepted"}}})
+    d.get_by_text("已入队").wait_for()
+    held[0].fulfill(json={"success": True, "action": "restart",
+                          "results": {"b": {"status": "rejected"}}})
+    b.get_by_text("结果未知", exact=False).wait_for()
+    assert b.locator("button").count() == 0
+    assert "已入队" in d.inner_text()
+    assert batch.is_enabled()
 
 
 if __name__ == "__main__":

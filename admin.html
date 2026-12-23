@@ -78,7 +78,7 @@ function validReport(report,status,{action,service}){
  return report.success===accepted&&status===(accepted?200:502)
 }
 async function api(path='/api',body,command){
- const res=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+ const res=await fetch(path,{signal:command?AbortSignal.timeout(15000):undefined,method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
  if(command&&(res.ok||res.status===502)){
  const report=await res.json()
  if(validReport(report,res.status,command))return report
@@ -88,53 +88,83 @@ async function api(path='/api',body,command){
  return res.json()
 }
 function fail(e){$('error').textContent=e.message}
+let refreshID=0
 async function refresh(){
+ const id=++refreshID
  try{
- data=await api()
+ const snapshot=await api()
+ if(id!==refreshID)return
+ data=snapshot
  $('error').textContent=''
  $('key').value=''
  $('login').hidden=true
  $('console').hidden=$('logout').hidden=false
  $('stamp').textContent='更新于 '+new Date().toLocaleTimeString()
  render()
- }catch(e){fail(e)}
+ }catch(e){if(id===refreshID)fail(e)}
+}
+// Both the catalog and the result panel use these same pending commands.
+// An empty service means the command affects the entire device.
+const pendingCommands=new Set()
+function busy(name,service){
+ for(const cmd of pendingCommands){
+ if(cmd.name===name&&(!service||!cmd.service||cmd.service===service))return true
+ }
+ return false
+}
+function updateControls(){
+ for(const b of document.querySelectorAll('button[data-agent]')){
+ b.disabled=busy(b.dataset.agent,b.dataset.service)
+ }
+}
+function commandRow(name,service,action,status){
+ const box=$('commands')
+ const row=el(box,'div','','row item')
+ row.dataset.agent=name
+ row.dataset.service=service
+ el(row,'code',name+'/'+(service||'*'))
+ el(row,'small',({start:'启动',stop:'停止',restart:'重启'})[action])
+ el(row,'span',status)
+ return row
 }
 function control(parent,label,action,name,service=''){
  const trigger=button(parent,label,async()=>{
- if(!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
- trigger.disabled=true
+ if(!trigger.isConnected||busy(name,service)||!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
  const box=$('commands')
- const retry=box.contains(parent)
- let pending
- if(retry){
- parent.replaceChildren()
- el(parent,'code',name+'/'+service)
- pending=el(parent,'span','处理中')
- }
- try{
- const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{},{action,service})
- if(retry&&!box.contains(parent))return
- if(!retry){
- box.replaceChildren()
- el(box,'strong',name+' · '+label)
+ if(!box.childElementCount){
+ el(box,'strong','操作结果')
  button(box,'关闭',()=>{box.hidden=true})
- }else{parent.remove()}
+ }
  box.hidden=false
+ for(const row of box.querySelectorAll('.item')){
+ if(row.dataset.agent===name&&(!service||!row.dataset.service||row.dataset.service===service))row.remove()
+ }
+ const pending=commandRow(name,service,action,'处理中')
+ const cmd={name,service,action}
+ pendingCommands.add(cmd)
+ updateControls()
+ try{
+ const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{},cmd)
+ if(!pending.isConnected)return
+ pending.remove()
  for(const [id,item] of Object.entries(result.results)){
- const row=el(box,'div','','row item')
- el(row,'code',name+'/'+id)
- el(row,'span',labels[item.status]||item.status)
+ const row=commandRow(name,id,action,labels[item.status])
  if(item.error)el(row,'small',item.error)
  if(['rejected','not_sent'].includes(item.status))control(row,'重试'+({start:'启动',stop:'停止',restart:'重启'})[action],action,name,id)
  }
- await new Promise(resolve=>setTimeout(resolve,500))
- await refresh()
+ setTimeout(refresh,500)
  }catch(e){
- if(retry)pending.textContent=labels.unknown
- else trigger.disabled=false
+ if(!pending.isConnected)return
+ pending.querySelector('span').textContent=labels.unknown
  fail(e)
+ }finally{
+ pendingCommands.delete(cmd)
+ updateControls()
  }
  })
+ trigger.dataset.agent=name
+ trigger.dataset.service=service
+ trigger.disabled=busy(name,service)
 }
 function render(){
  const agents=Object.entries(data.agents),stats=$('stats'),nav=$('nav'),body=$('body')
