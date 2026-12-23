@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yosida95/uritemplate/v3"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -293,6 +295,7 @@ func (v *view) init() {
 			return e
 		},
 	})
+	v.server.AddSendingMiddleware(filterResourceUpdates)
 	v.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, m string, req mcp.Request) (mcp.Result, error) {
 			switch m {
@@ -346,6 +349,13 @@ func (v *view) watch() {
 					}
 				}
 			}
+			if list, _, e := v.resolve("resources/templates/list", ""); e == nil {
+				for _, x := range list.(*mcp.ListResourceTemplatesResult).ResourceTemplates {
+					if _, err := uritemplate.New(x.URITemplate); err == nil && changed("u"+x.URITemplate, x) {
+						v.server.AddResourceTemplate(x, nil)
+					}
+				}
+			}
 			for k := range previous {
 				if _, ok := current[k]; !ok {
 					switch k[0] {
@@ -353,6 +363,8 @@ func (v *view) watch() {
 						v.server.RemoveTools(k[1:])
 					case 'p':
 						v.server.RemovePrompts(k[1:])
+					case 'u':
+						v.server.RemoveResourceTemplates(k[1:])
 					case 'r':
 						v.server.RemoveResources(k[1:])
 					}
@@ -449,6 +461,10 @@ func (v *view) resolve(m, name string) (mcp.Result, target, error) {
 				for _, p := range c.Prompts {
 					x := *p
 					x.Name = v.name(d, s, x.Name)
+					if _, ok := seen[x.Name]; ok {
+						return nil, hit, errors.New("prompt name collision: " + x.Name)
+					}
+					seen[x.Name] = t
 					prompts.Prompts = append(prompts.Prompts, &x)
 					if name == x.Name {
 						hit = t
@@ -583,14 +599,61 @@ func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Re
 	if e != nil {
 		return nil, e
 	}
-	if data, ok := out.(*mcp.ReadResourceResult); ok {
+	t.rewriteResources(out)
+	return out, nil
+}
+
+func (t target) rewriteResources(out mcp.Result) {
+	rewrite := func(content mcp.Content) {
+		switch c := content.(type) {
+		case *mcp.ResourceLink:
+			c.URI = t.prefix() + c.URI
+		case *mcp.EmbeddedResource:
+			if c.Resource != nil {
+				c.Resource.URI = t.prefix() + c.Resource.URI
+			}
+		}
+	}
+	switch data := out.(type) {
+	case *mcp.CallToolResult:
+		for _, c := range data.Content {
+			rewrite(c)
+		}
+	case *mcp.GetPromptResult:
+		for _, m := range data.Messages {
+			if m != nil {
+				rewrite(m.Content)
+			}
+		}
+	case *mcp.ReadResourceResult:
 		for _, item := range data.Contents {
 			if item != nil {
 				item.URI = t.prefix() + item.URI
 			}
 		}
 	}
-	return out, nil
+}
+
+// Server.ResourceUpdated supports legacy subscriptions and modern listen IDs,
+// but broadcasts across the view. Carry a private recipient through the SDK's
+// per-listen metadata copies and strip it before writing to the transport.
+const recipientKey = "mcp-tunnel/internal-recipient"
+
+func filterResourceUpdates(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if method != "notifications/resources/updated" {
+			return next(ctx, method, req)
+		}
+		params := req.GetParams().(*mcp.ResourceUpdatedNotificationParams)
+		recipient, ok := params.Meta[recipientKey].(*mcp.ServerSession)
+		if !ok || req.GetSession() != recipient {
+			return nil, nil
+		}
+		clean := *params
+		clean.Meta = maps.Clone(params.Meta)
+		delete(clean.Meta, recipientKey)
+		return next(ctx, method, &mcp.ServerRequest[*mcp.ResourceUpdatedNotificationParams]{Session: recipient, Params: &clean})
+	}
 }
 
 func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, error) {
@@ -620,6 +683,10 @@ func (r *Relay) callback(ctx context.Context, d string, p *Peer, f Frame) (any, 
 		var q mcp.ResourceUpdatedNotificationParams
 		if b.view.permit(d, t.service, "@resources") && json.Unmarshal(f.Data, &q) == nil {
 			q.URI = t.prefix() + q.URI
+			if q.Meta == nil {
+				q.Meta = mcp.Meta{}
+			}
+			q.Meta[recipientKey] = s
 			return nil, b.view.server.ResourceUpdated(ctx, &q)
 		}
 	case "call":

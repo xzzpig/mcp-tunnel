@@ -1,0 +1,149 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func serveUpstream(t *testing.T, s *mcp.Server) fixture {
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
+	t.Cleanup(up.Close)
+	f := setup(t)
+	f.start(t, Service{URL: up.URL, Timeout: 4 * time.Second, Concurrency: 3})
+	return f
+}
+
+func TestResourceRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	s := demoServer()
+	s.AddTool(&mcp.Tool{Name: "link", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ResourceLink{Name: "guide", URI: "demo://guide"}}}, nil
+	})
+	s.AddPrompt(&mcp.Prompt{Name: "embed"}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{Role: "user", Content: &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "demo://guide", Text: "guide"}}}}}, nil
+	})
+	cs := serveUpstream(t, s).client(t, "/home/demo")
+	x, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "link"})
+	must(t, err)
+	y, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "embed"})
+	must(t, err)
+	for _, uri := range []string{x.Content[0].(*mcp.ResourceLink).URI, y.Messages[0].Content.(*mcp.EmbeddedResource).Resource.URI} {
+		data, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		must(t, err)
+		if data.Contents[0].URI != uri || data.Contents[0].Text != "Demo guide" {
+			t.Fatal(uri)
+		}
+	}
+}
+
+func TestPromptCollision(t *testing.T) {
+	cat := func(name string) *Catalog { return &Catalog{Status: "online", Prompts: []*mcp.Prompt{{Name: name}}} }
+	r := &Relay{devices: map[string]*device{"home": {link: &Peer{}, catalogs: map[string]*Catalog{"a": cat("b__c"), "a__b": cat("c")}}}}
+	v := view{r: r, device: "home", grants: []string{"home/*/@prompts"}}
+	for _, m := range []string{"prompts/list", "prompts/get"} {
+		if _, _, err := v.resolve(m, "a__b__c"); err == nil || !strings.Contains(err.Error(), "collision") {
+			t.Fatal(m, err)
+		}
+	}
+}
+
+func TestSubscriptionIsolation(t *testing.T) {
+	ctx := t.Context()
+	s := mcp.NewServer(app, &mcp.ServerOptions{SubscribeHandler: func(context.Context, *mcp.SubscribeRequest) error { return nil }, UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil }})
+	s.AddResource(&mcp.Resource{URI: "demo://news", Name: "news"}, nil)
+	f := serveUpstream(t, s)
+	uri := "gateway://home/demo/demo://news"
+	events := make(chan int, 8)
+	changed := make(chan struct{}, 8)
+	var first *mcp.ClientSession
+	for i := range 2 {
+		c := mcp.NewClient(app, &mcp.ClientOptions{
+			ResourceUpdatedHandler: func(_ context.Context, r *mcp.ResourceUpdatedNotificationRequest) {
+				if r.Params.URI != uri || r.Params.Meta[recipientKey] != nil {
+					events <- 99
+					return
+				}
+				events <- i
+			},
+			ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) { changed <- struct{}{} },
+		})
+		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+		must(t, err)
+		defer cs.Close()
+		if i == 0 {
+			first = cs
+		}
+		must(t, cs.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+	}
+	must(t, s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
+	got := map[int]int{}
+	for range 2 {
+		select {
+		case i := <-events:
+			got[i]++
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing notification")
+		}
+	}
+	if got[0] != 1 || got[1] != 1 {
+		t.Fatal(got)
+	}
+	select {
+	case i := <-events:
+		t.Fatal("duplicate", i)
+	case <-time.After(200 * time.Millisecond):
+	}
+	for len(changed) > 0 {
+		<-changed
+	}
+	s.AddResourceTemplate(&mcp.ResourceTemplate{Name: "doc", URITemplate: "demo://doc/{id}"}, nil)
+	select {
+	case <-changed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("template-only change not announced")
+	}
+	list, err := first.ListResourceTemplates(ctx, nil)
+	must(t, err)
+	if len(list.ResourceTemplates) != 1 || list.ResourceTemplates[0].URITemplate != "gateway://home/demo/demo://doc/{id}" {
+		t.Fatal(list)
+	}
+}
+
+func TestTemplateDiscoveryFailure(t *testing.T) {
+	s := demoServer()
+	s.AddResourceTemplate(&mcp.ResourceTemplate{Name: "doc", URITemplate: "demo://doc/{id}"}, nil)
+	var code atomic.Int64
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, m string, r mcp.Request) (mcp.Result, error) {
+			if m == "resources/templates/list" && code.Load() != 0 {
+				return nil, &jsonrpc.Error{Code: code.Load(), Message: "failure"}
+			}
+			return next(ctx, m, r)
+		}
+	})
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
+	defer up.Close()
+	w := onlineWorker()
+	w.cfg.URL = up.URL
+	cs, err := w.connect(t.Context(), "")
+	must(t, err)
+	defer cs.Close()
+	for _, test := range []struct {
+		code int64
+		want int
+	}{{0, 1}, {-32603, 1}, {jsonrpc.CodeMethodNotFound, 0}} {
+		code.Store(test.code)
+		must(t, w.refresh(t.Context(), cs))
+		if len(w.info.Load().Templates) != test.want {
+			t.Fatal(test)
+		}
+	}
+}

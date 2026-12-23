@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -185,7 +186,17 @@ func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
 		if cat.Resources, err = collect(cs.Resources(ctx, nil)); err != nil {
 			return err
 		}
-		cat.Templates, _ = collect(cs.ResourceTemplates(ctx, nil))
+		cat.Templates, err = collect(cs.ResourceTemplates(ctx, nil))
+		var rpcErr *jsonrpc.Error
+		if err != nil && !(errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound) {
+			slog.Warn("resource template discovery failed", "service", w.name, "error", err)
+			previous := w.info.Load()
+			if previous == nil || previous.Status != "online" {
+				return err
+			}
+			// Keep the last complete listing until the next notification or periodic refresh.
+			cat.Templates = previous.Templates
+		}
 	}
 	if string(encode(cat)) != string(encode(w.info.Load())) {
 		w.publish(cat)
