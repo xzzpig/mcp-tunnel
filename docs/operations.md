@@ -72,7 +72,21 @@ Agent 的发现连接独立于业务会话。stdio 服务需允许多实例，�
 
 ## Deployment · 部署
 
-On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksums. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Only a pushed version tag triggers the GHCR and GitHub Releases publishing job. The chart's image name is a placeholder until that tag has been published.
+### Test the dev image · 测试开发镜像
+
+Set and retain a random `ADMIN_KEY` of at least 32 characters in the host environment. If the package is private, authenticate to GHCR before pulling. The following command binds the console to loopback and preserves state in a named volume.
+
+请先在环境中设置并妥善保存至少 32 位的随机管理密钥 `ADMIN_KEY`。私有包需要先登录 GHCR。每次更新镜像后需重新创建容器，复用原来的密钥和数据卷。
+
+```sh
+docker run -d --pull=always --name mcp-tunnel-dev \
+  -e ADMIN_KEY -p 127.0.0.1:3000:3000 \
+  -v mcp-tunnel-dev-data:/data ghcr.io/xzzpig/mcp-tunnel:dev
+```
+
+### Build locally · 本地构建
+
+On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksums. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. The development tag moves, so use a digest for reproducible deployments.
 
 ```sh
 ./scripts/build.sh

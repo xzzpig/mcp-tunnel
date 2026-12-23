@@ -32,6 +32,14 @@ cd mcp-tunnel
 go build -o mcp-tunnel .
 ```
 
+## Docker 开发镜像
+
+每次推送到 `dev` 并通过 CI 检查后，GitHub Actions 会更新 Linux amd64 和 arm64 镜像。测试前请重新拉取。启动 Relay 时请提供至少 32 个字符的 `ADMIN_KEY` 并持久化 `/data`，详见[部署说明](docs/operations.md)。
+
+```sh
+docker pull ghcr.io/xzzpig/mcp-tunnel:dev
+```
+
 ## 本机快速体验
 
 在第一个终端创建包含随机凭据的独立目录，随后启动 Relay。在 PowerShell 中请把 `./mcp-tunnel` 换成 `.\mcp-tunnel.exe`。

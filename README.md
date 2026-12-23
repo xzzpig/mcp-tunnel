@@ -32,6 +32,14 @@ cd mcp-tunnel
 go build -o mcp-tunnel .
 ```
 
+## Development image
+
+After a push to `dev` passes CI, GitHub Actions updates the Linux amd64 and arm64 image. Pull again before testing. Set `ADMIN_KEY` to a random key of at least 32 characters and persist `/data` as described in [operations](docs/operations.md).
+
+```sh
+docker pull ghcr.io/xzzpig/mcp-tunnel:dev
+```
+
 ## Run the local demo
 
 In the first terminal, create a new private directory with randomly generated credentials and start the Relay. In PowerShell, use `.\mcp-tunnel.exe` in place of `./mcp-tunnel`.
