@@ -53,8 +53,20 @@ assert updated["Deployment"]["spec"]["template"] == pod
 external = {
     "existingSecret": "external",
     "service": {"port": 8080},
-    "ingress": {"enabled": True, "host": "mcp.example.com", "className": "traefik",
-                "annotations": {"example.com/key": "value"}, "tlsSecret": "cert"},
+    "ingress": {
+        "enabled": True, "className": "traefik",
+        "labels": {"team": "platform"}, "annotations": {"example.com/key": "value"},
+        "hosts": [
+            {"host": "mcp.example.com"},
+            {"host": "tools.example.com", "paths": [
+                {"path": "/mcp/home"}, {"path": "/ws", "pathType": "Exact"},
+            ]},
+        ],
+        "tls": [
+            {"hosts": ["mcp.example.com"], "secretName": "cert"},
+            {"hosts": ["tools.example.com"], "secretName": "tools-cert"},
+        ],
+    },
     "image": {"repository": "private/relay", "tag": "test", "pullPolicy": "IfNotPresent"},
     "imagePullSecrets": [{"name": "registry"}],
     "nodeSelector": {"pool": "apps"},
@@ -73,10 +85,15 @@ assert docs["Service"]["spec"]["ports"] == [{"port": 8080, "targetPort": 3000}]
 ingress = docs["Ingress"]
 assert ingress["metadata"]["annotations"] == external["ingress"]["annotations"]
 assert ingress["spec"]["ingressClassName"] == "traefik"
-assert ingress["spec"]["tls"][0]["secretName"] == "cert"
-paths = ingress["spec"]["rules"][0]["http"]["paths"]
+assert ingress["metadata"]["labels"]["team"] == "platform"
+assert ingress["spec"]["tls"] == external["ingress"]["tls"]
+rules = ingress["spec"]["rules"]
+assert [rule["host"] for rule in rules] == ["mcp.example.com", "tools.example.com"]
+custom = rules[1]["http"]["paths"]
+assert [(p["path"], p["pathType"]) for p in custom] == [("/mcp/home", "Prefix"), ("/ws", "Exact")]
+paths = rules[0]["http"]["paths"]
 assert [p["path"] for p in paths] == ["/mcp", "/ws", "/.well-known"]
-assert all(p["backend"]["service"]["port"]["number"] == 8080 for p in paths)
+assert all(p["backend"]["service"]["port"]["number"] == 8080 for p in paths + custom)
 
 render({}, "exactly one")
 render(dict(values, existingSecret="external"), "exactly one")
@@ -84,4 +101,43 @@ render({"config": {"agents": {}}}, "config.admin")
 render({"config": {"admin": "short"}}, "config.admin")
 render({"config": {"listen": "127.0.0.1:3000"}}, "config.listen")
 render(dict(external, service={"port": 0}), "service.port")
-render(dict(external, ingress={"enabled": True}), "ingress.host")
+plain = {"enabled": True, "hosts": [{"host": "mcp.example.com"}]}
+assert "tls" not in render(dict(external, ingress=plain))["Ingress"]["spec"]
+render(dict(external, ingress={"enabled": True}), "ingress.hosts")
+for bad in ([], [{"path": "mcp"}], [{"path": "/mcp", "pathType": "Invalid"}]):
+    invalid = {"enabled": True, "hosts": [{"host": "mcp.example.com", "paths": bad}]}
+    render(dict(external, ingress=invalid), "paths")
+
+custom = render(dict(external, nameOverride="gateway", fullnameOverride="relay",
+                     podLabels={"team": "ops", "app": "wrong"}, podAnnotations={"test": "ok"},
+                     service={"type": "NodePort", "nodePort": 32000, "externalTrafficPolicy": "Local",
+                              "labels": {"team": "ops"}, "annotations": {"test": "ok"}}))
+for doc in custom.values():
+    assert doc["metadata"]["name"] == "relay"
+    assert doc["metadata"]["labels"]["app.kubernetes.io/name"] == "gateway"
+dep = custom["Deployment"]["spec"]
+svc = custom["Service"]
+assert svc["spec"]["selector"] == dep["selector"]["matchLabels"] == {"app": "test"}
+assert dep["template"]["metadata"]["labels"]["app"] == "test"
+for meta in (dep["template"]["metadata"], svc["metadata"]):
+    assert meta["labels"]["team"] == "ops" and meta["annotations"]["test"] == "ok"
+assert svc["spec"]["ports"][0]["nodePort"] == 32000
+assert svc["spec"]["externalTrafficPolicy"] == "Local"
+assert custom["Ingress"]["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] == "relay"
+lb = {"type": "LoadBalancer", "loadBalancerSourceRanges": ["10.0.0.0/8"]}
+assert render(dict(external, service=lb))["Service"]["spec"]["loadBalancerSourceRanges"] == lb["loadBalancerSourceRanges"]
+for override, error in [
+    ({"image": {"pullPolcy": "Never"}}, "pullPolcy"),
+    ({"service": {"port": None}}, "port"),
+    ({"service": {"nodePort": 32000}}, "nodePort"),
+    ({"imagePullSecrets": ["registry"]}, "imagePullSecrets"),
+    ({"nodeSelector": {"gpu": True}}, "nodeSelector"),
+]:
+    render(dict(external, **override), error)
+for bad, key in [
+    ({"groups": {"team": "single"}}, "groups"),
+    ({"clients": {"cli": {"token": secrets.token_hex(32), "allow": "single"}}}, "allow"),
+    ({"aliases": {"name": 1}}, "aliases"),
+    ({"oidc": {"users": {"someone": "single"}}}, "users"),
+]:
+    render({"config": dict(bad, admin=secrets.token_hex(32))}, key)

@@ -1,3 +1,8 @@
+nameOverride: ""
+fullnameOverride: ""
+podLabels: {}
+podAnnotations: {}
+
 # Set exactly one source. See values.example.yaml.
 config: {}
 existingSecret: ""
@@ -11,13 +16,27 @@ imagePullSecrets: []
 service:
   type: ClusterIP
   port: 3000
+  nodePort: null
+  annotations: {}
+  labels: {}
+  loadBalancerSourceRanges: []
+  externalTrafficPolicy: ""
 
 ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: ""
-  tlsSecret: mcp-tunnel-tls
+  labels: {}
+  # Omit paths to route only /mcp, /ws and /.well-known.
+  hosts: []
+  # - host: mcp.example.com
+  #   paths:
+  #     - path: /mcp
+  #       pathType: Prefix
+  tls: []
+  # - secretName: mcp-tunnel-tls
+  #   hosts:
+  #     - mcp.example.com
 
 resources: {}
 nodeSelector: {}

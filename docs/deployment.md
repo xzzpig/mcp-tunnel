@@ -106,27 +106,49 @@ Specific versions above are examples. Omit `--version` to select the latest stab
 
 | Key | Default | Purpose · 用途 |
 | --- | --- | --- |
+| `nameOverride` / `fullnameOverride` | `""` | App name label / resource name (defaults to release name) · 应用名称标签 / 资源名称（默认发布名） |
+| `podLabels` / `podAnnotations` | `{}` | Extra Pod metadata, selector is reserved · Pod 标签和注解，不能覆盖选择器 |
 | `config` | `{}` | Relay settings including `admin`. Listen defaults to `0.0.0.0:3000` · 内联配置，必填管理密钥 |
 | `existingSecret` | `""` | External Secret instead of `config` · 与内联配置互斥 |
 | `image.repository` | `ghcr.io/xzzpig/mcp-tunnel` | Relay image · 镜像仓库 |
 | `image.tag` | Source / 源码 `dev` | OCI package pins the tag above · OCI 包按上表固定标签 |
 | `image.pullPolicy` / `imagePullSecrets` | `Always` / `[]` | Pull policy and registry credentials · 拉取策略和凭据引用 |
 | `service.type` / `service.port` | `ClusterIP` / `3000` | Service forwards to Pod port 3000 · 服务转发至容器 3000 端口 |
-| `ingress.enabled` / `ingress.host` | `false` / `""` | Host required when enabled · 开启时须填写域名 |
-| `ingress.className` / `ingress.annotations` | `""` / `{}` | Controller class and annotations · 控制器类名与注解 |
-| `ingress.tlsSecret` | `mcp-tunnel-tls` | TLS certificate Secret · 域名证书 Secret |
+| `service.labels` / `service.annotations` | `{}` | Extra Service metadata · Service 标签和注解 |
+| `service.nodePort` / `service.externalTrafficPolicy` | `null` / `""` | NodePort or LoadBalancer only · 固定节点端口、外部流量策略（Cluster 或 Local） |
+| `service.loadBalancerSourceRanges` | `[]` | LoadBalancer source CIDRs where supported · 负载均衡器允许的来源网段，需控制器支持 |
+| `ingress.enabled` / `ingress.hosts` | `false` / `[]` | Each rule needs a host when enabled · 启用时至少填写一个域名 |
+| `ingress.hosts[].paths` | `/mcp`, `/ws`, `/.well-known` | Each path has a `path` and optional `pathType` (default `Prefix`) · 每个域名单独配置路径和匹配类型 |
+| `ingress.className` | `""` | Ingress class · 控制器类名 |
+| `ingress.annotations` / `ingress.labels` | `{}` / `{}` | Ingress metadata · 注解与标签 |
+| `ingress.tls` | `[]` | Optional TLS entries with `hosts` and `secretName` · 可配置多组域名与证书 |
 | `resources` | `{}` | Container requests and limits · 容器资源请求和限制 |
 | `nodeSelector` / `tolerations` / `affinity` | `{}` / `[]` / `{}` | Pod scheduling · 节点选择、容忍和亲和性 |
 
-For public access, add this block to your values and provide a TLS certificate via your controller or a separate TLS Secret. Ingress routes only `/mcp`, `/ws` and `/.well-known`. Publishing the Service directly also exposes the console and management API.
+Direct NodePort or LoadBalancer access includes all management endpoints. Keep ClusterIP when using Ingress. Keep the release name and resource names stable on upgrades. Use the full values file with `--reset-values` and the `hosts` and `tls` lists shown below.
 
-需要公网访问时，将下段加入参数文件，通过控制器签发证书或单独提供 TLS Secret。Ingress 仅转发 `/mcp`、`/ws` 和 `/.well-known`。直接公开 Service 也会暴露管理台和管理 API。
+直接公开 NodePort 或 LoadBalancer 会同时公开管理接口。使用 Ingress 时建议保留 ClusterIP。升级时保持发布名和资源名称不变，使用完整参数文件和 `--reset-values`，域名与证书按下方 `hosts`、`tls` 列表填写。
+
+For public access, add this block to your values and provide a TLS certificate via your controller or a separate TLS Secret. Omit `paths` for the three routes below. Explicit paths replace the defaults for that host. A `/` prefix also exposes the console and management API. With `tls: []` the Chart omits the TLS section. Ensure HTTPS is terminated upstream.
+
+需要公网访问时，将下段加入参数文件，通过控制器签发证书或单独提供 TLS Secret。省略 `paths` 时默认使用下方三条路径。显式配置会替换该域名的默认路径。将 `/` 设为前缀会同时公开管理台和管理 API。`tls: []` 时不生成 TLS 段，公网部署请确保上层已处理 HTTPS。
 
 ```yaml
 ingress:
   enabled: true
-  host: mcp.example.org
-  tlsSecret: mcp-tunnel-tls
+  hosts:
+    - host: mcp.example.org
+      paths:
+        - path: /mcp
+          pathType: Prefix
+        - path: /ws
+          pathType: Prefix
+        - path: /.well-known
+          pathType: Prefix
+  tls:
+    - secretName: mcp-tunnel-tls
+      hosts:
+        - mcp.example.org
 ```
 
 ### K3s

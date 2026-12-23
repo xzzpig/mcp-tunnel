@@ -1,34 +1,51 @@
 # Generated from deploy/chart by scripts/render-k3s.sh. Do not edit directly.
 ---
-# Source: mcp-tunnel/templates/gateway.yaml
+# Source: mcp-tunnel/templates/service.yaml
 apiVersion: v1
 kind: Service
 metadata:
-  name: mcp-tunnel
+  name: "mcp-tunnel"
+  labels:
+    app.kubernetes.io/instance: mcp-tunnel
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: mcp-tunnel
+    app.kubernetes.io/version: 1.0.0-rc.1
+    helm.sh/chart: mcp-tunnel-1.0.0-rc.1
 spec:
   type: ClusterIP
   selector:
-    app: mcp-tunnel
+    app: "mcp-tunnel"
   ports:
     - port: 3000
       targetPort: 3000
 ---
-# Source: mcp-tunnel/templates/gateway.yaml
+# Source: mcp-tunnel/templates/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: mcp-tunnel
+  name: "mcp-tunnel"
+  labels:
+    helm.sh/chart: "mcp-tunnel-1.0.0-rc.1"
+    app.kubernetes.io/name: "mcp-tunnel"
+    app.kubernetes.io/instance: "mcp-tunnel"
+    app.kubernetes.io/version: "1.0.0-rc.1"
+    app.kubernetes.io/managed-by: "Helm"
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: mcp-tunnel
+      app: "mcp-tunnel"
   template:
     metadata:
       labels:
         app: mcp-tunnel
+        app.kubernetes.io/instance: mcp-tunnel
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: mcp-tunnel
+        app.kubernetes.io/version: 1.0.0-rc.1
+        helm.sh/chart: mcp-tunnel-1.0.0-rc.1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -60,40 +77,44 @@ spec:
           secret:
             secretName: "mcp-tunnel-config"
 ---
-# Source: mcp-tunnel/templates/gateway.yaml
+# Source: mcp-tunnel/templates/ingress.yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: mcp-tunnel
+  name: "mcp-tunnel"
+  labels:
+    app.kubernetes.io/instance: mcp-tunnel
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: mcp-tunnel
+    app.kubernetes.io/version: 1.0.0-rc.1
+    helm.sh/chart: mcp-tunnel-1.0.0-rc.1
 spec:
   tls:
-    - hosts: ["mcp.example.com"]
-      secretName: "mcp-tunnel-tls"
+    - hosts:
+      - mcp.example.com
+      secretName: mcp-tunnel-tls
   rules:
     - host: "mcp.example.com"
       http:
         paths:
-
-          - path: /mcp
+          - path: "/mcp"
             pathType: Prefix
             backend:
               service:
-                name: mcp-tunnel
+                name: "mcp-tunnel"
                 port:
                   number: 3000
-
-          - path: /ws
+          - path: "/ws"
             pathType: Prefix
             backend:
               service:
-                name: mcp-tunnel
+                name: "mcp-tunnel"
                 port:
                   number: 3000
-
-          - path: /.well-known
+          - path: "/.well-known"
             pathType: Prefix
             backend:
               service:
-                name: mcp-tunnel
+                name: "mcp-tunnel"
                 port:
                   number: 3000

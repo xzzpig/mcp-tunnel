@@ -1,0 +1,39 @@
+{{- if .Values.ingress.enabled }}
+{{- $defaults := list (dict "path" "/mcp") (dict "path" "/ws") (dict "path" "/.well-known") }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "tunnel.fullname" . | quote }}
+  labels:
+    {{- merge (include "tunnel.labels" . | fromYaml) .Values.ingress.labels | toYaml | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- if not .Values.ingress.hosts }}
+    {{- fail "ingress.hosts must contain at least one host when ingress is enabled" }}
+    {{- end }}
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths | default $defaults }}
+          - path: {{ .path | quote }}
+            pathType: {{ .pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ include "tunnel.fullname" $ | quote }}
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}

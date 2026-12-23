@@ -1,3 +1,8 @@
+nameOverride: ""
+fullnameOverride: ""
+podLabels: {}
+podAnnotations: {}
+
 # Replace all three keys before installing. 每把密钥分别运行 openssl rand -hex 32 生成。
 config:
   listen: "0.0.0.0:3000"
@@ -30,13 +35,30 @@ imagePullSecrets: []
 service:
   type: ClusterIP
   port: 3000
+  nodePort: null
+  annotations: {}
+  labels: {}
+  loadBalancerSourceRanges: []
+  externalTrafficPolicy: ""
 
 ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: mcp.example.com
-  tlsSecret: mcp-tunnel-tls
+  labels: {}
+  hosts:
+    - host: mcp.example.org
+      paths:
+        - path: /mcp
+          pathType: Prefix
+        - path: /ws
+          pathType: Prefix
+        - path: /.well-known
+          pathType: Prefix
+  tls:
+    - secretName: mcp-tunnel-tls
+      hosts:
+        - mcp.example.org
 
 resources:
   requests:

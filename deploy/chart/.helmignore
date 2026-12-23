@@ -1,0 +1,4 @@
+*.local.yaml
+.env
+.DS_Store
+*.swp
