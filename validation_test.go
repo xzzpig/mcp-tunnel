@@ -73,17 +73,17 @@ func TestReleaseMetadata(t *testing.T) {
 	}
 	const pre = "--prerelease --latest=false"
 	for _, tc := range []struct{ ref, tag, flags string }{
-		{"dev", "dev", ""},
+		{"dev", "dev-0123456789ab", ""},
 		{"v1.0.0", "v1.0.0", ""},
 		{"v1.0.0-rc.1", "v1.0.0-rc.1", pre},
 		{"v1.2.3-beta.2", "v1.2.3-beta.2", pre},
 		{"v1.0.0-alpha.1", "v1.0.0-alpha.1", pre},
 		{"v1.0.0+build-42", "v1.0.0_build-42", ""},
 		{"v1.0.0-rc.1+build.3", "v1.0.0-rc.1_build.3", pre},
-		{"vbad/name", "", ""}, {strings.Repeat("v", 129), "", ""},
+		{"v0.0.0-dev.88", "", ""}, {"vbad/name", "", ""}, {strings.Repeat("v", 129), "", ""},
 	} {
 		cmd := exec.Command(bash, "scripts/release-meta.sh")
-		cmd.Env = []string{"GITHUB_REF_NAME=" + tc.ref, "GITHUB_REPOSITORY=Xzzpig/mcp-tunnel"}
+		cmd.Env = []string{"GITHUB_REF_NAME=" + tc.ref, "GITHUB_REPOSITORY=Xzzpig/mcp-tunnel", "GITHUB_RUN_NUMBER=123", "GITHUB_SHA=0123456789abcdef0123456789abcdef01234567"}
 		out, err := cmd.Output()
 		if tc.tag == "" {
 			if err == nil {
@@ -92,7 +92,13 @@ func TestReleaseMetadata(t *testing.T) {
 			continue
 		}
 		must(t, err)
-		if string(out) != "image=ghcr.io/xzzpig/mcp-tunnel:"+tc.tag+"\nrelease_flags="+tc.flags+"\n" {
+		version := strings.TrimPrefix(tc.ref, "v")
+		app, rolling := version, ""
+		if tc.ref == "dev" {
+			version, app, rolling = "0.0.0-dev.123", tc.tag, "ghcr.io/xzzpig/mcp-tunnel:dev"
+		}
+		want := "image=ghcr.io/xzzpig/mcp-tunnel:" + tc.tag + "\nrolling=" + rolling + "\nchart_version=" + version + "\napp_version=" + app + "\nchart_root=oci://ghcr.io/xzzpig/charts\nrelease_flags=" + tc.flags + "\n"
+		if string(out) != want {
 			t.Fatal(tc.ref, string(out))
 		}
 	}

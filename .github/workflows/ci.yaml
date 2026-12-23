@@ -29,6 +29,8 @@ jobs:
           version: v3.17.3
       - run: helm lint deploy/chart && ./scripts/render-k3s.sh | diff -u deploy/k3s.yaml -
         shell: bash
+      - name: Test Helm OCI versions and retention locally
+        run: ./scripts/test-chart.sh
       - run: ./scripts/build.sh
       - name: Test configuration generator and batch controls
         env:
@@ -80,13 +82,24 @@ jobs:
       - name: Resolve image reference
         id: reference
         run: ./scripts/release-meta.sh >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Package versioned Helm chart
+        env:
+          IMAGE: ${{ steps.reference.outputs.image }}
+          APP_VERSION: ${{ steps.reference.outputs.app_version }}
+          CHART_VERSION: ${{ steps.reference.outputs.chart_version }}
+        run: ./scripts/package-chart.sh
       - uses: docker/build-push-action@v6
         id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.reference.outputs.image }}
+          tags: |
+            ${{ steps.reference.outputs.image }}
+            ${{ steps.reference.outputs.rolling }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -99,6 +112,27 @@ jobs:
           grep -F "$DIGEST" manifest.txt
           grep -F linux/amd64 manifest.txt
           grep -F linux/arm64 manifest.txt
+      - name: Publish and verify OCI chart
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROOT: ${{ steps.reference.outputs.chart_root }}
+          CHART_VERSION: ${{ steps.reference.outputs.chart_version }}
+          IMAGE: ${{ steps.reference.outputs.image }}
+        shell: bash
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          file="mcp-tunnel-$CHART_VERSION.tgz"
+          helm push "dist/$file" "$ROOT"
+          helm pull "$ROOT/mcp-tunnel" --version "$CHART_VERSION" -d "$RUNNER_TEMP"
+          cmp "dist/$file" "$RUNNER_TEMP/$file"
+          helm template test "$RUNNER_TEMP/$file" | grep -F "image: \"$IMAGE\""
+          echo "Published $ROOT/mcp-tunnel version $CHART_VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain the newest 30 dev charts
+        if: github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+        run: ./scripts/prune-dev-charts.sh
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: publish

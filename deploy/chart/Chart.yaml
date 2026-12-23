@@ -2,3 +2,5 @@ apiVersion: v2
 name: mcp-tunnel
 version: 1.0.0-rc.1
 appVersion: "1.0.0-rc.1"
+annotations:
+  org.opencontainers.image.source: https://github.com/xzzpig/mcp-tunnel

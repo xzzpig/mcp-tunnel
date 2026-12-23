@@ -53,9 +53,26 @@ K3s 和 Helm 均使用包含完整 `relay.yaml` 的 Secret。先调整域名并�
 
 ```sh
 kubectl create secret generic mcp-tunnel-config --from-file=relay.yaml=./config/relay.yaml --dry-run=client -o yaml | kubectl apply -f -
-helm upgrade --install mcp-tunnel deploy/chart --set host=mcp.example.org
+CHART=oci://ghcr.io/xzzpig/charts/mcp-tunnel
+helm upgrade --install mcp-tunnel "$CHART" \
+  --version '>=0.0.0-dev.0 <0.0.0-dev.z' --set host=mcp.example.org
 kubectl port-forward service/mcp-tunnel 3000:3000
 ```
+
+The example selects the newest development build. Use Helm 3.17.3 or later. If GHCR requires authentication, run `helm registry login ghcr.io` with package read access. To install from a checkout, use `deploy/chart` and omit the version constraint.
+
+上例选择最新开发版。建议使用 Helm 3.17.3 或更新版本。若 GHCR 要求认证，请用具备包读取权限的凭据执行 `helm registry login ghcr.io`。从源码安装时改用 `deploy/chart` 并去掉版本约束。
+
+| Channel / 渠道 | Helm option / 版本参数 | Default Relay image tag / 默认镜像标签 |
+| --- | --- | --- |
+| Latest dev / 最新开发版 | `--version '>=0.0.0-dev.0 <0.0.0-dev.z'` | `dev-<12-char SHA>` |
+| Specific dev / 指定开发版 | `--version 0.0.0-dev.123` | `dev-<12-char SHA>` |
+| Release candidate / 候选版 | `--version 1.0.0-rc.1` | `v1.0.0-rc.1` |
+| Stable / 正式版 | `--version 1.0.0` | `v1.0.0` |
+
+Specific versions above are examples. Omit `--version` to select the latest stable release once one exists. `--devel` also includes stable and RC versions. Dev chart numbers use the GitHub Actions run number. The latest 30 dev charts are retained. Docker users can still pull the rolling `:dev` image.
+
+表中的具体版本仅为示例。发布首个正式版后，省略 `--version` 可选择最新正式版。`--devel` 也会匹配正式版和 RC。开发版 Chart 使用 GitHub Actions 运行编号，保留最近 30 个开发版本。Docker 用户仍可使用滚动镜像 `:dev`。
 
 For the static K3s manifest, replace the Helm command above with `kubectl apply -f deploy/k3s.yaml` after editing the host and TLS Secret. Use port forwarding to reach the private console.
 
@@ -65,7 +82,7 @@ For the static K3s manifest, replace the Helm command above with `kubectl apply 
 
 | Key | Default | Purpose · 用途 |
 | --- | --- | --- |
-| `image` | `ghcr.io/xzzpig/mcp-tunnel:dev` | Relay image, pulled on start · 启动时拉取的镜像 |
+| `image` | Source / 源码 `ghcr.io/xzzpig/mcp-tunnel:dev` · OCI version as above / OCI 见上表 | Relay image, pulled on start · 启动时拉取的镜像 |
 | `secret` | `mcp-tunnel-config` | Existing Secret containing `relay.yaml` · 预创建的配置 Secret |
 | `host` | `""` | Empty disables Ingress · 留空不创建 Ingress |
 | `tlsSecret` | `mcp-tunnel-tls` | TLS certificate for the host · 域名证书 Secret |
