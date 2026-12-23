@@ -347,9 +347,10 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 	if f.Kind == "control" {
 		select {
 		case w.control <- f.Method:
+			return nil, nil
 		default:
+			return nil, errors.New("service control queue full")
 		}
-		return nil, nil
 	}
 	if f.Kind == "release" {
 		w.mu.Lock()

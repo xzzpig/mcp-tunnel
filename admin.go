@@ -39,10 +39,17 @@ func (r *Relay) invalidate() {
 func (r *Relay) watchConfig(ctx context.Context, hup <-chan os.Signal, interval time.Duration) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	sweep := time.NewTicker(time.Minute)
+	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-sweep.C:
+			r.mu.Lock()
+			r.reapViewsLocked(now)
+			r.mu.Unlock()
+			continue
 		case <-tick.C:
 		case <-hup:
 		}
@@ -235,13 +242,44 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		http.Error(w, "unknown service", 400)
 		return
 	}
+	var names []string
 	for n := range d.catalogs {
 		if service == "" || service == n {
-			go d.link.send(Frame{Kind: "control", Method: op, Service: n})
+			names = append(names, n)
 		}
 	}
 	r.mu.Unlock()
+	if len(names) == 0 {
+		http.Error(w, "no services", 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(q.Context(), 10*time.Second)
+	defer cancel()
+	if err := d.control(ctx, names, op); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
 	reply(w, true)
+}
+
+// Serialize commands per device through acknowledgement. Acknowledgement
+// means queued, not completed. Actual state comes from catalog updates.
+func (d *device) control(ctx context.Context, names []string, op string) error {
+	select {
+	case d.controls <- struct{}{}:
+		defer func() { <-d.controls }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	for _, n := range names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.link.request(ctx, Frame{Kind: "control", Method: op, Service: n}, nil); err != nil {
+			return fmt.Errorf("%s: %w", n, err)
+		}
+	}
+	return nil
 }
 
 func (r *Relay) handler() http.Handler {

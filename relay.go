@@ -19,6 +19,7 @@ import (
 )
 
 type device struct {
+	controls chan struct{}
 	link     *Peer
 	catalogs map[string]*Catalog
 	since    time.Time
@@ -79,7 +80,7 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	p := peer(q.Context(), ws)
-	d := &device{p, map[string]*Catalog{}, time.Now()}
+	d := &device{link: p, catalogs: map[string]*Catalog{}, since: time.Now(), controls: make(chan struct{}, 1)}
 	r.mu.Lock()
 	if key != r.cfg.Agents[name] {
 		r.mu.Unlock()
@@ -147,6 +148,8 @@ func (r *Relay) identity(q *http.Request) (string, []string, bool) {
 }
 
 type view struct {
+	active int
+	last   time.Time
 	// The relay mutex guards the index. Invalidate it on each catalog change.
 	index  map[string]target
 	listed *mcp.ListToolsResult
@@ -220,7 +223,10 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 				}
 			}
 		}
-		if len(r.views) >= 2048 {
+		if len(r.views) >= maxViews {
+			r.reapViewsLocked(time.Now())
+		}
+		if len(r.views) >= maxViews {
 			r.mu.Unlock()
 			w.WriteHeader(503)
 			return
@@ -228,8 +234,42 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 		v.init()
 		r.views[key] = v
 	}
+	v.active++
 	r.mu.Unlock()
+	defer func() { r.mu.Lock(); v.active--; v.last = time.Now(); r.mu.Unlock() }()
 	v.http.ServeHTTP(w, q)
+}
+
+const maxViews = 2048
+const idleTimeout = 15 * time.Minute
+
+// Never evict an in-flight HTTP request or a live SDK session, even under pressure.
+func (r *Relay) reapViewsLocked(now time.Time) {
+	var oldest *view
+	var key string
+	for k, v := range r.views {
+		if v.active != 0 {
+			continue
+		}
+		live := false
+		for range v.server.Sessions() {
+			live = true
+			break
+		}
+		if live {
+			continue
+		}
+		if now.Sub(v.last) >= idleTimeout {
+			delete(r.views, k)
+			close(v.done)
+		} else if oldest == nil || v.last.Before(oldest.last) {
+			oldest, key = v, k
+		}
+	}
+	if len(r.views) >= maxViews && oldest != nil {
+		delete(r.views, key)
+		close(oldest.done)
+	}
 }
 
 func (r *Relay) valid(user, key string, rs []string) bool {
@@ -262,7 +302,7 @@ func (v *view) init() {
 			return next(ctx, m, req)
 		}
 	})
-	v.http = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, &mcp.StreamableHTTPOptions{SessionTimeout: 15 * time.Minute})
+	v.http = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, &mcp.StreamableHTTPOptions{SessionTimeout: idleTimeout})
 	v.dirty <- struct{}{}
 	go v.watch()
 }

@@ -53,6 +53,10 @@ func (p *Peer) send(f Frame) error {
 
 func (p *Peer) call(ctx context.Context, f Frame, out any) error {
 	f.Kind = "call"
+	return p.request(ctx, f, out)
+}
+
+func (p *Peer) request(ctx context.Context, f Frame, out any) error {
 	f.ID = secret()
 	ch := make(chan Frame, 1)
 	p.pending.Store(f.ID, ch)
@@ -111,6 +115,16 @@ func (p *Peer) run(handle func(context.Context, Frame) (any, error)) {
 		case "cancel":
 			if v, ok := p.running.Load(f.ID); ok {
 				v.(context.CancelFunc)()
+			}
+		case "control":
+			// Enqueue in wire order. A control handler never waits for the worker.
+			_, err := handle(p.ctx, f)
+			if f.ID != "" {
+				reply := Frame{Kind: "reply", ID: f.ID}
+				if err != nil {
+					reply.Error = err.Error()
+				}
+				p.send(reply)
 			}
 		case "call":
 			ctx, cancel := context.WithCancel(p.ctx)

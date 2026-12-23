@@ -84,6 +84,8 @@ function control(parent,label,action,name,service=''){
  if(!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
  try{
  await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
+ $('stamp').textContent='Agent 已接收，等待状态更新'
+ await new Promise(resolve=>setTimeout(resolve,500))
  await refresh()
  }catch(e){fail(e)}
  })
