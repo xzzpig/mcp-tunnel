@@ -174,3 +174,57 @@ func TestTemplateDiscoveryFailure(t *testing.T) {
 		}
 	}
 }
+
+func resourceView(c *Catalog) *view {
+	return &view{r: &Relay{devices: map[string]*device{
+		"home": {link: &Peer{}, catalogs: map[string]*Catalog{"demo": c}},
+	}}, grants: []string{"home/demo/@resources"}}
+}
+
+func TestResourceRouting(t *testing.T) {
+	c := &Catalog{Status: "online", Resources: []*mcp.Resource{{URI: "demo://static"}}, Templates: []*mcp.ResourceTemplate{{URITemplate: "demo://{id}"}}}
+	v := resourceView(c)
+	const prefix = "gateway://home/demo/"
+	list, _, err := v.resolve("resources/list", "")
+	must(t, err)
+	templates, _, err := v.resolve("resources/templates/list", "")
+	must(t, err)
+	if list.(*mcp.ListResourcesResult).Resources[0].URI != prefix+"demo://static" ||
+		templates.(*mcp.ListResourceTemplatesResult).ResourceTemplates[0].URITemplate != prefix+"demo://{id}" ||
+		c.Resources[0].URI != "demo://static" || c.Templates[0].URITemplate != "demo://{id}" {
+		t.Fatal("expected prefixed copies and unchanged upstream catalog")
+	}
+	for _, method := range []string{"resources/read", "resources/subscribe", "resources/unsubscribe"} {
+		const uri = prefix + "demo://42"
+		_, dst, err := v.resolve(method, uri)
+		must(t, err)
+		if dst.original != "demo://42" || dst.link != v.r.devices["home"].link {
+			t.Fatal(method, dst)
+		}
+		for _, change := range []func(*view){
+			func(w *view) { w.device = "other" }, func(w *view) { w.service = "other" },
+			func(w *view) { w.grants = nil }, func(w *view) { w.group = "restricted" },
+			func(w *view) { w.r.devices["home"].catalogs["demo"].Status = "offline" },
+		} {
+			w := resourceView(&Catalog{Status: "online"})
+			change(w)
+			if _, _, err := w.resolve(method, uri); err != denied {
+				t.Fatalf("%s expected denial, got %v", method, err)
+			}
+		}
+	}
+}
+
+func BenchmarkResourceRead(b *testing.B) {
+	c := &Catalog{Status: "online"}
+	for range 1000 {
+		c.Resources = append(c.Resources, &mcp.Resource{URI: "demo://static"})
+		c.Templates = append(c.Templates, &mcp.ResourceTemplate{URITemplate: "demo://{id}"})
+	}
+	v := resourceView(c)
+	for b.Loop() {
+		if _, _, err := v.resolve("resources/read", "gateway://home/demo/demo://42"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

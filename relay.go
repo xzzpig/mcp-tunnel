@@ -495,19 +495,26 @@ func (v *view) resolve(m, name string) (mcp.Result, target, error) {
 				if !v.permit(d, s, "@resources") {
 					continue
 				}
-				if suffix, ok := strings.CutPrefix(name, t.prefix()); ok && suffix != "" {
-					hit = t
-					hit.original = suffix
-				}
-				for _, p := range c.Resources {
-					x := *p
-					x.URI = t.prefix() + p.URI
-					resources.Resources = append(resources.Resources, &x)
-				}
-				for _, p := range c.Templates {
-					x := *p
-					x.URITemplate = t.prefix() + p.URITemplate
-					templates.ResourceTemplates = append(templates.ResourceTemplates, &x)
+				prefix := t.prefix()
+				switch m {
+				case "resources/list":
+					for _, p := range c.Resources {
+						x := *p
+						x.URI = prefix + p.URI
+						resources.Resources = append(resources.Resources, &x)
+					}
+				case "resources/templates/list":
+					for _, p := range c.Templates {
+						x := *p
+						x.URITemplate = prefix + p.URITemplate
+						templates.ResourceTemplates = append(templates.ResourceTemplates, &x)
+					}
+				default:
+					// Expanded template URIs need not appear in the static catalog.
+					if suffix, ok := strings.CutPrefix(name, prefix); ok && suffix != "" && t.link != nil {
+						t.original = suffix
+						return nil, t, nil
+					}
 				}
 			}
 		}
