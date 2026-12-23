@@ -41,7 +41,7 @@
 <label>Agent 上的文件路径<input id="includePath" value="./.mcp.json"></label>
 <label>服务名前缀（可选）<input id="prefix" placeholder="work-"></label>
 <small>“服务”填写文件中的原名。仅导入该项。请只引用可信文件，stdio 可执行本地命令。</small></div>
-<label id="httpFields">内网 MCP 地址<input required type="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
+<label id="httpFields">内网 MCP 地址<input required type="text" inputmode="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
 <label>允许的工具名（逗号分隔）<input required id="tools" value="hello"></label>
 <button class="primary">生成两份 YAML</button>
 </form>
@@ -269,11 +269,22 @@ function httpAddress(raw,relay){
  if(!parts||/[\s\\]|%(?![0-9a-f]{2})/i.test(raw))return
  const [,scheme,authority,tail]=parts
  if(relay&&(/@/.test(authority)||/[?#]/.test(tail)))return
- const hostPort=authority.slice(authority.lastIndexOf('@')+1)
- if(!hostPort||/%|:$/.test(hostPort))return
+ const at=authority.lastIndexOf('@')
+ // Check the original userinfo before WHATWG URL silently escapes it.
+ if(at>=0&&!/^[a-z0-9._~!$&'()*+,;=:%@-]*$/i.test(authority.slice(0,at)))return
+ const hostPort=authority.slice(at+1)
+ if(!hostPort||/:$/.test(hostPort))return
  const host=hostPort.replace(/:\d+$/,'')
+ let check=raw
+ if(hostPort.includes('%')){
+ // Browsers cannot parse a scoped IPv6 literal. Validate the zone separately,
+ // then parse the address and port without it. Export the original URL.
+ const zone=/^\[([a-f0-9:.]+)%25[a-z0-9._~-]+\](:\d+)?$/i.exec(hostPort)
+ if(relay||!zone)return
+ check=scheme+'://['+zone[1]+']'+(zone[2]||'')+tail
+ }
  let parsed
- try{parsed=new URL(raw)}catch{return}
+ try{parsed=new URL(check)}catch{return}
  if(parsed.port==='0')return
  // Reject alternate IPv4 notation before the browser can change the target.
  if(/^\d+\.\d+\.\d+\.\d+$/.test(parsed.hostname)&&host!==parsed.hostname)return
@@ -293,7 +304,7 @@ $('draft').onsubmit=e=>{
  if(/[?#]/.test(relay))return alert('网关地址不能包含查询参数或片段')
  const address=httpAddress(relay,true)
  if(!address)return alert('请检查网关地址。仅本机回环地址允许 HTTP，IPv4 请使用四段十进制格式')
- if(!includeOrCommand&&!httpAddress(url,false))return alert('请检查上游 HTTP(S) 地址的主机名、端口和百分号转义')
+ if(!includeOrCommand&&!httpAddress(url,false))return alert('请检查上游 HTTP(S) 地址和端口。用户名、密码中的特殊字符请用百分号编码，IPv6 接口名以 %25 分隔')
  const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
  const deviceKey=key(),q=JSON.stringify
  let settings
