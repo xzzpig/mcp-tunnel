@@ -15,7 +15,7 @@ const tab = ref(props.snapshot ? 'client' : 'device')
 const tasks = [
   ['device', '接入新设备', '创建设备密钥与 Agent 配置'],
   ['service', '添加服务', '为现有设备扩展服务'],
-  ['client', '客户端权限', '选择工具、资源与提示词'],
+  ['client', '客户端配置', '密钥、访问权限与连接文件'],
   ['group', '虚拟分组', '跨设备组合可访问的服务'],
   ['gateway', '网关设置', '密钥、别名与 OIDC'],
   ['connect', '连接配置', '导出 MCP 客户端文件'],

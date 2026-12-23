@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import PolicyTree from './PolicyTree.vue'
 import Preview from './Preview.vue'
 import {
   check,
@@ -26,7 +27,6 @@ const editing = ref(''),
 const format = ref('标准 MCP JSON')
 const client = ref(''),
   template = ref(''),
-  filter = ref(''),
   rules = ref<string[]>([]),
   manual = ref(''),
   bad = ref('')
@@ -67,42 +67,37 @@ const services = computed(() =>
     Object.entries(a.services || {}).map(([s, c]) => {
       const prefix = d + '/' + s + '/'
       return {
+        device: d,
+        name: s,
         prefix,
         online: a.online && c.Status === 'online',
         tools: (c.Tools || [])
           .filter((t) => toolId.test(t.name))
-          .map((t) => ({
-            ...t,
-            path: prefix + t.name,
-            alias: props.catalog.aliases?.[prefix + t.name] || t.name,
-          })),
+          .map((t) => {
+            const path = prefix + t.name
+            const alias = props.catalog.aliases?.[path] || t.name
+            return { ...t, path, alias, external: [d, s, alias].join('__') }
+          }),
       }
     }),
   ),
 )
-const visible = computed(() =>
-  services.value
-    .map((s) => ({
-      ...s,
-      tools: s.tools.filter((t) =>
-        [t.path, t.alias, t.description].join(' ').toLowerCase().includes(filter.value.toLowerCase()),
-      ),
-    }))
-    .filter((s) => s.tools.length || s.prefix.toLowerCase().includes(filter.value.toLowerCase())),
-)
 const effective = computed(() =>
   services.value
     .filter((s) => s.online)
-    .flatMap((s) => s.tools)
-    .filter(
-      (t) =>
-        permits(rules.value, t.path) &&
-        (!props.group ||
-          !client.value ||
-          permits(props.catalog.clients[client.value]?.allow || [], t.path)),
-    )
-    .map((t) => t.path.split('/').slice(0, 2).concat(t.alias).join('__')),
+    .map((s) => ({
+      ...s,
+      tools: s.tools.filter(
+        (t) =>
+          permits(rules.value, t.path) &&
+          (!props.group ||
+            !client.value ||
+            permits(props.catalog.clients[client.value]?.allow || [], t.path)),
+      ),
+    }))
+    .filter((s) => s.tools.length),
 )
+const names = computed(() => effective.value.flatMap((s) => s.tools.map((t) => t.external)))
 const result = computed(() => {
   try {
     const key = name.value
@@ -151,7 +146,7 @@ watch(rotate, () => (token.value = secret()))
 <template>
   <div class="columns">
     <div class="panel stack">
-      <h2>{{ group ? '虚拟分组' : '客户端权限' }}</h2>
+      <h2>{{ group ? '虚拟分组' : '客户端配置' }}</h2>
       <div class="fields">
         <label
           >操作<select v-model="editing" @change="select" id="editPolicy">
@@ -202,17 +197,12 @@ watch(rotate, () => (token.value = secret()))
         <h3>访问权限</h3>
         <small class="push">已选 {{ rules.length }} 条规则</small>
       </div>
-      <input type="search" v-model="filter" placeholder="搜索设备、服务、工具或别名" />
       <small>勾选工具只授权原名。通配符包含未来工具，不包含资源或提示词。</small>
-      <div v-for="s in visible" :key="s.prefix" class="branch stack">
+      <PolicyTree v-if="services.length" :services="services" label="访问权限" v-slot="{ service: s }">
         <div class="row">
-          <strong>{{ s.prefix.slice(0, -1) }}</strong
-          ><span class="pill" :class="{ off: !s.online }">{{ s.online ? '在线' : '离线' }}</span>
-          <button v-if="s.tools.length" class="small push" @click="toggle(s.tools.map((t) => t.path))">
+          <button v-if="s.tools.length" class="small" @click="toggle(s.tools.map((t) => t.path))">
             切换当前 {{ s.tools.length }} 项
           </button>
-        </div>
-        <div class="row">
           <label
             v-for="(label, suffix) in { '*': '全部及未来工具', '@resources': '资源', '@prompts': '提示词' }"
             :key="suffix"
@@ -231,7 +221,7 @@ watch(rotate, () => (token.value = secret()))
             <pre>{{ JSON.stringify(t.inputSchema, null, 2) }}</pre>
           </details>
         </div>
-      </div>
+      </PolicyTree>
       <small v-if="Object.values(catalog.agents).some((a) => !a.online)"
         >离线设备 ·
         {{
@@ -240,7 +230,7 @@ watch(rotate, () => (token.value = secret()))
             .join('、')
         }}</small
       >
-      <small v-if="!visible.length">没有匹配的在线目录，可手动添加规则。离线设备的原有规则仍会保留。</small>
+      <small v-if="!services.length">没有匹配的在线目录，可手动添加规则。离线设备的原有规则仍会保留。</small>
       <div class="row pair">
         <input v-model="manual" placeholder="设备/服务/工具" @keydown.enter.prevent="add" /><button
           @click="add"
@@ -249,7 +239,7 @@ watch(rotate, () => (token.value = secret()))
         </button>
       </div>
       <small class="danger">{{ bad }}</small>
-      <div class="row">
+      <div class="row selectedRules">
         <button
           v-for="r in rules"
           :key="r"
@@ -263,19 +253,22 @@ watch(rotate, () => (token.value = secret()))
     <div class="stack">
       <Preview :result="result" />
       <div class="panel stack">
-        <h3>在线工具预览 · {{ effective.length }}</h3>
+        <h3>在线工具预览 · {{ names.length }}</h3>
         <label v-if="group"
           >与客户端授权取交集<select v-model="client">
             <option value="">仅查看分组范围</option>
             <option v-for="(_, key) in catalog.clients" :key="key">{{ key }}</option>
           </select></label
         >
-        <small v-if="new Set(effective).size !== effective.length" class="danger"
+        <small v-if="new Set(names).size !== names.length" class="danger"
           >存在工具名称冲突，请调整别名或权限。</small
         >
-        <code v-for="(n, i) in effective" :key="i"
-          >{{ n }} {{ n.length > 128 ? '（名称过长，将被跳过）' : '' }}</code
-        >
+        <PolicyTree v-if="names.length" :services="effective" label="在线工具预览" v-slot="{ service: s }">
+          <code v-for="t in s.tools" :key="t.path"
+            >{{ t.external }} {{ t.external.length > 128 ? '（名称过长，将被跳过）' : '' }}</code
+          >
+        </PolicyTree>
+        <small v-else>当前权限下没有可用的在线工具。</small>
       </div>
     </div>
   </div>

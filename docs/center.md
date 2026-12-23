@@ -6,14 +6,16 @@ Open **配置中心** in the console sidebar. Signed-in users start with the cur
 
 The center only reads Relay state. Imported files and new credentials stay in the page. Switching tasks keeps the forms, but each task exports its own change. Leaving, refreshing, starting initialization or importing resets drafts. For successive edits, export the updated file and import it as the next baseline.
 
-## Client access
+## Client configuration
 
-1. Open **客户端权限** and create or select a client. Copying another client's permissions copies only rules. Editing keeps the existing token unless you choose rotation.
+The access selector and online preview each group tools by device and service. Services start collapsed. Select a service to see its tools, or expand or collapse the whole tree. Each search opens matching branches independently. Clearing the search restores the previous view. Filtering leaves permissions unchanged.
+
+1. Open **客户端配置** and create or select a client. Copying another client's permissions copies only rules. Editing keeps the existing token unless you choose rotation.
 2. Search devices, services, names, aliases or descriptions. Expand **详情** for the input schema. Checking tools individually or selecting all visible matches creates exact grants on original names.
 3. Choose **全部及未来工具** only to grant future tools too. Select resources and prompts separately. Removing an exact rule cannot cancel a wildcard. Add rules manually for offline devices.
 4. Review additions, removals and effective online tools. Deploy the Relay changes before sharing the client file. Rotation invalidates the old token.
 
-![Client permissions](images/policies.png)
+![Client configuration](images/policies.png)
 
 **虚拟分组** uses the same controls. Choose a client to preview the intersection of grants and group filters. The group URL is `/mcp/groups/<name>`. Groups do not extend client permissions. The preview reflects currently available tools only.
 

@@ -78,24 +78,53 @@ def test(p):
         snapshot = route.fetch().json()
         snapshot["agents"]["home"] = {"online": True, "services": {
             "demo": {"Status": "online", "Tools": [{"name": "hello"}, {"name": "other"}]}}}
+        snapshot["agents"]["office"] = {"online": True, "services": {
+            "demo": {"Status": "online", "Tools": [{"name": f"item{i}"} for i in range(1000)]},
+            "empty": {"Status": "online", "Tools": []}}}
+        snapshot["aliases"] = {"home/demo/other": "alternate"}
         route.fulfill(json=snapshot)
 
     p.route("**/api", catalog)
     p.get_by_text("同步目录").click()
-    p.check('[value="home/demo/other"]')
+    p.get_by_role("heading", name="客户端配置", exact=True).wait_for()
+    access = p.locator('section[aria-label="访问权限"]')
+    preview = p.locator('section[aria-label="在线工具预览"]')
+    access.locator(".serviceNode").first.wait_for()
+    assert access.locator(".deviceNode").count() == 2
+    assert access.locator(".tool").count() == 0
+    access.get_by_text("全部收起").click()
+    search = access.get_by_role("searchbox")
+    search.fill("alternate")
+    assert access.locator(".tool").count() == 1
+    access.get_by_text("切换当前 1 项").click()
+    assert preview.locator("code").count() == 0
+    preview.get_by_text("全部展开").click()
+    assert len(preview.locator("code").all_text_contents()) == 2
+    preview.get_by_role("searchbox").fill("alternate")
+    assert preview.locator("code").inner_text().strip() == "home__demo__alternate"
+    search.fill("")
+    assert not access.locator(".serviceNode").count()
+    access.locator(".deviceNode > summary").filter(has_text="home").click()
+    access.locator(".serviceNode > summary").filter(has_text="demo").click()
+    assert p.is_checked('[value="home/demo/other"]')
     p.check('[value="home/demo/@resources"]')
+    assert "home/demo/alternate" not in artifact("relay.patch.yaml")
+    assert "office/" not in artifact("relay.patch.yaml")
     assert "home/demo/*" not in artifact("relay.patch.yaml")
     assert "home/demo/other" in artifact("relay.patch.yaml")
     task("group")
     p.fill("#policyName", "dev")
+    access.locator(".serviceNode > summary").first.click()
     p.check('[value="home/demo/*"]')
+    preview.get_by_text("全部展开").click()
     p.select_option(".columns .stack .panel select", "assistant")
-    assert p.locator(".columns .stack .panel:not(.preview) code").all_text_contents()[0].strip() == "home__demo__hello"
+    assert [name.strip() for name in preview.locator("code").all_text_contents()] == ["home__demo__hello"]
     assert yaml.safe_load(artifact("relay.patch.yaml")) == {"groups": {"dev": ["home/demo/*"]}}
     task("client")
     assert p.is_checked('[value="home/demo/other"]')
     load("relay", config)
     p.select_option("#editPolicy", "assistant")
+    access.locator(".serviceNode > summary").first.click()
     p.check('[value="home/demo/other"]')
     updated = validate("relay.yaml", artifact("relay.yaml"))
     assert updated["clients"]["assistant"]["token"] == config["clients"]["assistant"]["token"]

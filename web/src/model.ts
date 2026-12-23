@@ -1,6 +1,13 @@
 import { parseDocument, stringify } from 'yaml'
 
 export type Tool = { name: string; description?: string; inputSchema?: unknown }
+export type PolicyService = {
+  device: string
+  name: string
+  prefix: string
+  online: boolean
+  tools: (Tool & { path: string; alias: string; external: string })[]
+}
 export type Device = {
   online: boolean
   syncing?: boolean
