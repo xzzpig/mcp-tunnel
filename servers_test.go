@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,4 +58,20 @@ include:
 			t.Errorf("accepted %s", bad)
 		}
 	}
+}
+
+func TestInvalidUpstreamHeaders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	t.Setenv("TEST_HEADER", "example\n")
+	base := "name: home\nrelay: https://example.org\ntoken: " + secret() + "\nmcpServers:\n  demo:\n    url: http://localhost/mcp\n    headers:\n"
+	for _, header := range []string{"      Invalid Name: value", "      Authorization: |\n        Bearer example", "      X-Test: ${TEST_HEADER}"} {
+		must(t, os.WriteFile(path, []byte(base+header+"\n"), 0600))
+		_, err := load(path, "agent")
+		if err == nil || !strings.Contains(err.Error(), "HTTP header") || strings.Contains(err.Error(), "example") {
+			t.Errorf("expected a header error without values, got %v", err)
+		}
+	}
+	must(t, os.WriteFile(path, []byte(base+"      Authorization: |-\n        Bearer example\n"), 0600))
+	_, err := load(path, "agent")
+	must(t, err)
 }

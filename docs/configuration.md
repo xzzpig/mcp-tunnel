@@ -160,7 +160,7 @@ Choose exactly one of `command` and `url` per service.
 | `cwd` | string | stdio working directory. Defaults to Agent working directory. |
 | `env` | map of strings | Extra stdio environment. Empty by default. |
 | `url` | string | Full HTTP(S) upstream endpoint. Query parameters are allowed. Redirects disabled. |
-| `headers` | map of strings | Extra upstream request headers. Empty by default. HTTP only. |
+| `headers` | map of strings | Extra HTTP/SSE request headers, empty by default. Names and expanded values must be valid HTTP headers. Use a single line or YAML `|-` to avoid a trailing newline. |
 | `tunnel.timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
 | `tunnel.concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |
 | `tunnel.callbacks` | boolean | Default `false`. Enable sampling and elicitation only for trusted services and compatible clients. |

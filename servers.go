@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/net/http/httpguts"
 )
 
 // Decode the public format separately from the effective worker settings.
@@ -156,6 +157,9 @@ func (c *Config) addServer(name string, s serverConfig, expand func(string) stri
 		v.Headers = s.Headers
 		for k, x := range v.Headers {
 			v.Headers[k] = expand(x)
+			if !httpguts.ValidHeaderFieldName(k) || !httpguts.ValidHeaderFieldValue(v.Headers[k]) {
+				return fmt.Errorf("invalid upstream HTTP header for service %q", name)
+			}
 		}
 	default:
 		return fmt.Errorf("unsupported transport for %s", name)
