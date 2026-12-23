@@ -156,3 +156,36 @@ func TestImageReference(t *testing.T) {
 		}
 	}
 }
+
+func TestURLConfigurationMatrix(t *testing.T) {
+	data, err := os.ReadFile("testdata/urls.json")
+	must(t, err)
+	var cases []struct {
+		URL, RelayOutput string
+		Relay, Upstream  bool
+	}
+	must(t, json.Unmarshal(data, &cases))
+	if len(cases) == 0 {
+		t.Fatal("empty URL matrix")
+	}
+	path := filepath.Join(t.TempDir(), "agent.json")
+	for _, tc := range cases {
+		for _, role := range []string{"relay", "http", "sse"} {
+			t.Run(role+"/"+tc.URL, func(t *testing.T) {
+				relay, upstream, mode, want := "https://example.org", tc.URL, role, tc.Upstream
+				if role == "relay" {
+					relay, upstream, mode, want = tc.URL, "http://nas:8080/mcp", "http", tc.Relay
+				}
+				cfg := map[string]any{"relay": relay, "token": secret(), "name": "home", "mcpServers": map[string]any{"demo": map[string]string{"type": mode, "url": upstream}}}
+				must(t, os.WriteFile(path, encode(cfg), 0600))
+				got, err := load(path, "agent")
+				if (err == nil) != want {
+					t.Fatalf("want valid=%v, got %v", want, err)
+				}
+				if want && (got.Relay != relay || got.Servers["demo"].URL != upstream) {
+					t.Fatal("unexpected address rewrite")
+				}
+			})
+		}
+	}
+}

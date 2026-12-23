@@ -10,42 +10,73 @@ import tempfile
 from playwright.sync_api import sync_playwright
 
 
+def validate_pair(fields, binary, directory):
+    contents = {}
+    for i, role in enumerate(("relay", "agent")):
+        config = directory / (role + ".yaml")
+        contents[role] = fields.nth(i).input_value()
+        config.write_text(contents[role], encoding="utf-8")
+        subprocess.run([binary, "validate", "-mode", role, "-config", config],
+                       check=True, stdout=subprocess.DEVNULL)
+    return contents
+
+
 def check_generator(page, binary, directory):
-    messages = []
+    matrix = Path(__file__).resolve().parents[1] / "testdata" / "urls.json"
+    cases = json.loads(matrix.read_text(encoding="utf-8"))
 
     def dismiss(dialog):
-        messages.append(dialog.message)
         dialog.dismiss()
 
     page.on("dialog", dismiss)
-    page.click("#generate")
-    for suffix in ("?", "#", "?a=1", "#part"):
-        page.fill("#relayURL", "https://gateway.example.org" + suffix)
+    for mode in ("relay", "http", "sse"):
+        for case in cases:
+            url = case["url"]
+            page.click("#generate")
+            if mode == "relay":
+                page.fill("#relayURL", url)
+                expected = case.get("relayOutput", url)
+                valid = case["relay"]
+            else:
+                page.select_option("#transport", mode)
+                page.fill("#upstream", url)
+                expected = url
+                valid = case["upstream"]
+            page.click("#draft button")
+            fields = page.locator("#files textarea")
+            assert fields.count() == (2 if valid else 0), (mode, url, valid)
+            if valid:
+                agent = validate_pair(fields, binary, directory)["agent"]
+                assert json.dumps(expected, ensure_ascii=False) in agent, (mode, url)
+                if mode != "relay":
+                    assert 'type: "' + mode + '"' in agent
+            page.click("#close")
+            page.locator("#files").wait_for(state="hidden")
+
+    # Local modes share the generated Relay grants but need no upstream URL.
+    source = {"mcpServers": {"demo": {"command": "demo"}, "unused": {"type": "unsupported"}}}
+    (directory / ".mcp.json").write_text(json.dumps(source), encoding="utf-8")
+    for mode in ("stdio", "include"):
+        page.click("#generate")
+        page.fill("#upstream", "https://example.org/%ZZ")
+        page.select_option("#transport", mode)
+        if mode == "stdio":
+            page.fill("#args", '[1]')
+            page.click("#draft button")
+            assert page.locator("#files textarea").count() == 0
+            page.fill("#args", '["hello world","--json"]')
+        else:
+            page.fill("#prefix", "work-")
         page.click("#draft button")
-        assert messages.pop() == "网关地址不能包含查询参数或片段"
-        assert page.locator("#files").is_hidden()
-    for url in ("https:gateway.example.org", "https://example.org/a%ZZ",
-                "http://127.1", "https://example.org:", "https://example.org:65536",
-                "https://example.org:0", "https://example.org/a b", "https://@gateway.example.org"):
-        page.fill("#relayURL", url)
-        page.click("#draft button")
-        assert page.locator("#files").is_hidden(), url
+        pair = validate_pair(page.locator("#files textarea"), binary, directory)
+        if mode == "stdio":
+            assert 'args: ["hello world","--json"]' in pair["agent"]
+        else:
+            assert 'only: ["demo"]' in pair["agent"]
+            assert 'home/work-demo/hello' in pair["relay"]
+        page.click("#close")
     page.remove_listener("dialog", dismiss)
-    for url in ("https://gateway.example.org", "https://gateway.example.org/a%3Fb",
-                "https://gateway.example.org/a%23b", "http://LOCALHOST:3000",
-                "http://[::1]:3000"):
-        page.fill("#relayURL", url)
-        page.click("#draft button")
-        fields = page.locator("#files textarea")
-        assert fields.count() == 2
-        for i, role in enumerate(("relay", "agent")):
-            config = directory / (role + ".yaml")
-            contents = fields.nth(i).input_value()
-            if role == "agent":
-                assert json.dumps(url.replace("LOCALHOST", "localhost")) in contents
-            config.write_text(contents, encoding="utf-8")
-            subprocess.run([binary, "validate", "-mode", role, "-config", config], check=True)
-    page.click("#close")
+    print(f"URL matrix passed ({len(cases)} cases x 3 modes)")
 
 
 def check_control(page):

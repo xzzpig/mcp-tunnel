@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,8 +148,8 @@ func (c *Config) addServer(name string, s serverConfig, expand func(string) stri
 		}
 	case "http", "sse":
 		v.URL = expand(s.URL)
-		u, err := url.Parse(v.URL)
-		if s.Command != "" || s.Args != nil || s.Cwd != "" || s.Env != nil || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		_, valid := parseHTTPAddress(v.URL)
+		if s.Command != "" || s.Args != nil || s.Cwd != "" || s.Env != nil || !valid {
 			return fmt.Errorf("invalid HTTP or SSE service %s", name)
 		}
 		v.SSE = s.Type == "sse"

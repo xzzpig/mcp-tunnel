@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -60,19 +61,48 @@ var variable = regexp.MustCompile("[$][{]([A-Za-z_][A-Za-z0-9_]*)[}]")
 func secret() string         { b := make([]byte, 32); rand.Read(b); return hex.EncodeToString(b) }
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-func endpoint(raw string) bool {
-	u, e := url.Parse(raw)
-	if e != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 || strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "%") {
-		return false
+
+// Browsers treat hosts ending in a number as IPv4, even in octal, hex or
+// shortened forms. Only a canonical dotted decimal address is unambiguous.
+var numericHost = regexp.MustCompile(`(?i)(^|\.)([0-9]+|0x[0-9a-f]*)\.?$`)
+
+func parseHTTPAddress(raw string) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 ||
+		strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "%") {
+		return nil, false
+	}
+	// url.Parse leaves the query unescaped and does not check port bounds.
+	if _, err := url.PathUnescape(raw); err != nil {
+		return nil, false
 	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil || n == 0 {
-			return false
+			return nil, false
 		}
 	}
 	host := u.Hostname()
-	return u.Scheme == "https" || (u.Scheme == "http" && (host == "127.0.0.1" || strings.EqualFold(host, "localhost") || host == "::1"))
+	if strings.HasPrefix(u.Host, "[") {
+		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is6() {
+			return nil, false
+		}
+	} else if strings.Contains(host, ":") || numericHost.MatchString(host) {
+		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is4() {
+			return nil, false
+		}
+	}
+	return u, true
+}
+
+func endpoint(raw string) bool {
+	u, ok := parseHTTPAddress(raw)
+	if !ok || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return false
+	}
+	host := u.Hostname()
+	return u.Scheme == "https" || host == "127.0.0.1" || strings.EqualFold(host, "localhost") || host == "::1"
 }
 
 func rules(rs []string) error {

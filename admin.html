@@ -234,16 +234,22 @@ function showFile(role,yaml){
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
  })
 }
-function relayAddress(raw){
- // Reject browser repairs (missing slashes, legacy IPv4 forms and bad escapes).
- const parts=/^https?:\/\/([^/]+)(\/.*)?$/i.exec(raw)
- if(!parts||/[\s\\?#]|%(?![0-9a-f]{2})/i.test(raw)||/[@%]|:$/.test(parts[1]))return
- if(/^http:/i.test(raw)&&!/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/i.test(parts[1]))return
- try{
- const base=new URL(raw)
- if(base.port==='0')return
- return base.origin+(parts[2]||'')
- }catch{return}
+function httpAddress(raw,relay){
+ const parts=/^(https?):\/\/([^/?#]+)(.*)$/i.exec(raw)
+ if(!parts||/[\s\\]|%(?![0-9a-f]{2})/i.test(raw))return
+ const [,scheme,authority,tail]=parts
+ if(relay&&(/@/.test(authority)||/[?#]/.test(tail)))return
+ const hostPort=authority.slice(authority.lastIndexOf('@')+1)
+ if(!hostPort||/%|:$/.test(hostPort))return
+ const host=hostPort.replace(/:\d+$/,'')
+ let parsed
+ try{parsed=new URL(raw)}catch{return}
+ if(parsed.port==='0')return
+ // Reject alternate IPv4 notation before the browser can change the target.
+ if(/^\d+\.\d+\.\d+\.\d+$/.test(parsed.hostname)&&host!==parsed.hostname)return
+ if(!relay)return raw
+ if(parsed.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(host.toLowerCase()))return
+ return scheme+'://'+hostPort.replace(/^localhost(?=:|$)/i,'localhost')+tail
 }
 $('draft').onsubmit=e=>{
  e.preventDefault()
@@ -255,8 +261,9 @@ $('draft').onsubmit=e=>{
  if(!tools.every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))return alert('请检查工具名称')
  const includeOrCommand=mode==='stdio'||mode==='include'
  if(/[?#]/.test(relay))return alert('网关地址不能包含查询参数或片段')
- const address=relayAddress(relay)
- if(!address||(!includeOrCommand&&!/^https?:\/\//.test(url)))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
+ const address=httpAddress(relay,true)
+ if(!address)return alert('请检查网关地址。仅本机回环地址允许 HTTP，IPv4 请使用四段十进制格式')
+ if(!includeOrCommand&&!httpAddress(url,false))return alert('请检查上游 HTTP(S) 地址的主机名、端口和百分号转义')
  const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
  const deviceKey=key(),q=JSON.stringify
  let settings

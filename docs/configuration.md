@@ -102,6 +102,8 @@ oidc:
 
 ## Agent
 
+Relay and upstream URLs require a host, valid percent escapes and a port in 1–65535 when present. Use four decimal octets for IPv4 or brackets for IPv6. Short, octal and hexadecimal IPv4 forms are rejected so the browser and Agent agree on the target.
+
 [Download the demo](../examples/agent.yaml). The following file shows three transport options. Replace the example addresses and executable path. Only `demo` has grants in the Relay example.
 
 ```yaml
@@ -153,7 +155,7 @@ Choose exactly one of `command` and `url` per service.
 | `args` | string[] | Individual arguments, default `[]`. No implicit shell. |
 | `cwd` | string | stdio working directory. Defaults to Agent working directory. |
 | `env` | map of strings | Extra stdio environment. Empty by default. |
-| `url` | string | Full HTTP(S) upstream endpoint. Redirects disabled. |
+| `url` | string | Full HTTP(S) upstream endpoint. Query parameters are allowed. Redirects disabled. |
 | `headers` | map of strings | Extra upstream request headers. Empty by default. HTTP only. |
 | `tunnel.timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
 | `tunnel.concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |

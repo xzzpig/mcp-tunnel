@@ -49,3 +49,9 @@ The regular race suite covers the following paths over local transports. Run the
 | Subscription / 订阅 | Delivery, unsubscribe, isolation, idle cleanup / 更新送达、退订、隔离及空闲回收 | `TestSubscriptionAcrossIdleLimits`, `TestSubscriptionIsolation` |
 | Stream loss / 断流 | Grace period, failed reconnects, orphan cleanup / 宽限期、失败重连及孤儿清理 | `TestSubscriptionStreamLoss`, `TestSubscriptionIdleAndReconciliation` |
 | Tunnel reconnect / 隧道重连 | Session continuity and catalog replay / 会话保留及清单重放 | `TestGateway`, `TestReconnectPublicationOrder`, `TestBatchControlResults` |
+
+### Configuration consistency / 配置一致性测试矩阵
+
+[URL fixtures](testdata/urls.json) drive both `TestURLConfigurationMatrix` and `scripts/test_console.py`. Each input is checked as a Relay URL and as an HTTP and SSE upstream. The browser test validates each exported pair with the compiled CLI. It also checks stdio arguments and a prefixed `.mcp.json` import. Add new URL edge cases to the shared file so both suites run them in CI.
+
+Go 和 Chromium 共用同一份 URL 样例，分别验证 Relay 地址和 HTTP、SSE 上游。`relay` 和 `upstream` 表示是否允许，`relayOutput` 可指定规范化后的输出。浏览器测试用编译出的 CLI 逐份校验导出的配置，并检查 stdio 参数和带前缀的 `.mcp.json` 引用。新增地址边界用例时请更新共享文件，CI 会运行两套测试。
