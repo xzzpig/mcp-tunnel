@@ -172,3 +172,18 @@ func TestReconnectPublicationOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthProbes(t *testing.T) {
+	f := setup(t)
+	for _, path := range []string{"/readyz", "/healthz", "/readyz"} {
+		resp, err := http.Get(f.url + path)
+		must(t, err)
+		var ok bool
+		err = json.NewDecoder(resp.Body).Decode(&ok)
+		resp.Body.Close()
+		must(t, err)
+		if resp.StatusCode != http.StatusOK || !ok {
+			t.Fatalf("%s: %d, %v", path, resp.StatusCode, ok)
+		}
+	}
+}

@@ -292,7 +292,7 @@ func (r *Relay) handler() http.Handler {
 		m.HandleFunc(path, r.api)
 	}
 	for _, path := range []string{"GET /healthz", "GET /readyz"} {
-		m.HandleFunc(path, func(w http.ResponseWriter, q *http.Request) { r.mu.Unlock(); reply(w, true) })
+		m.HandleFunc(path, func(w http.ResponseWriter, q *http.Request) { reply(w, true) })
 	}
 	m.HandleFunc("GET /.well-known/oauth-protected-resource", func(w http.ResponseWriter, q *http.Request) {
 		r.mu.Lock()

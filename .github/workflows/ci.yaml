@@ -28,7 +28,10 @@ jobs:
           docker run --rm --read-only mcp-tunnel:ci version
           cid=$(docker run -d --read-only -p 127.0.0.1:3000:3000 -e ADMIN_KEY="$(openssl rand -hex 32)" mcp-tunnel:ci)
           trap 'docker stop "$cid"' EXIT
-          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:3000/readyz
+          if ! curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:3000/readyz; then
+            docker logs "$cid"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: mcp-tunnel-binaries
