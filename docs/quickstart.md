@@ -42,7 +42,7 @@ Start the Agent in a second terminal in the same working directory.
 2. Set your MCP client to Streamable HTTP, URL `http://127.0.0.1:3000/mcp/home/demo`. Send `Authorization: Bearer <key>`, replacing `<key>` with `clients.assistant.token` from the same file. Keep the admin and device keys private.
 3. Call `hello` with `{}`. Expect `Hello from the private network`. Stop each terminal with Ctrl+C. The demo records the current executable path, so update the command if you move the binary.
 
-The **工具目录** tab shows each original tool and input schema. The screenshot includes a second device, `office`, to illustrate an alias. The local demo starts only `home`.
+In **工具目录**, expand a device and service, then select a tool to see its full path and input schema. Search opens matching branches automatically. Clear the search to restore the previous tree. The screenshot includes a second device, `office`, to illustrate an alias. The local demo starts only `home`.
 
 ![Tool schema and alias](images/tools.png)
 

@@ -99,6 +99,32 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
  #search{width:45%}dialog>header,#preview,#draft{padding:15px}#close{margin-left:auto}
  input:not([type=checkbox]),select{font-size:16px}#generate small{white-space:normal}
 }
+#body .catalogHead #search{width:min(280px,100%)}
+#body .catalogHead button{font-size:13px;padding:7px 11px}
+.catalog{border-top:1px solid var(--line);padding:4px 21px 18px}
+.catalog details{min-width:0;overflow-wrap:anywhere}
+.catalog summary{display:flex;align-items:center;gap:10px;padding:11px 10px;border-radius:8px}
+.catalog summary::-webkit-details-marker{display:none}
+.catalog summary:before{content:"";width:6px;height:6px;border:solid #7889a6;border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none;margin-right:3px}
+.catalog details[open]>summary:before{transform:rotate(45deg)}
+.catalog summary:hover{background:#f3f6ff}
+.catalog .icon,.alias{color:var(--accent)}
+.catalog small{white-space:nowrap;font-weight:400}
+.deviceNode{padding:7px 0}.deviceNode+.deviceNode{border-top:1px solid var(--line)}
+.serviceNode,.toolNode{margin-left:14px;padding-left:18px;border-left:1px solid #dce3ee;position:relative}
+.serviceNode:before,.toolNode:before{content:"";position:absolute;left:0;top:22px;width:14px;border-top:1px solid #dce3ee}
+.serviceNode .icon{color:#168574}
+.toolNode[open]>summary{background:#eef2ff}
+.toolNode>small{display:block;padding:10px 10px 0;white-space:normal}
+.toolNode pre{max-height:380px;overflow:auto;margin:8px 0}
+.catalog>p{text-align:center;padding:38px 0}
+@media(max-width:760px){
+ #body .catalogHead #search{order:1;width:100%}
+ .catalog{padding:4px 8px 12px}.catalog summary{gap:7px;padding:11px 6px}
+ .serviceNode,.toolNode{margin-left:9px;padding-left:10px}
+ .serviceNode:before,.toolNode:before{width:9px}
+ .catalog small{font-size:12px}
+}
 </style>
 <link rel="stylesheet" href="/center.css">
 <script defer src="/center.js"></script>
@@ -251,6 +277,9 @@ function signOut(message=''){
  data=null
  refreshID++
  pendingCommands.clear()
+ foldedDevices.clear()
+ openServices.clear()
+ toolQuery=''
  for(const id of ['body','commands','nav','stats','notice','error'])$(id).replaceChildren()
  $('commands').hidden=$('console').hidden=true
  $('entry').hidden=false
@@ -399,6 +428,90 @@ function control(parent,label,action,name,service=''){
  trigger.dataset.service=service
  trigger.disabled=busy(name,service)
 }
+// Only remember normal browsing state. Search temporarily opens matching branches.
+const foldedDevices=new Set(),openServices=new Set()
+let toolQuery=''
+function renderCatalog(body,head,search,agents){
+ head.classList.add("catalogHead")
+ const tree=el(body,'div','','catalog')
+ const devices=[]
+ for(const [name,agent] of agents){
+ const services=[]
+ for(const [service,catalog] of Object.entries(agent.services||{})){
+ const path=name+'/'+service
+ const tools=(catalog.Tools||[]).map(tool=>{
+ const target=path+'/'+tool.name
+ return {tool,target,alias:data.aliases?.[target]}
+ })
+ if(tools.length)services.push({service,path,tools})
+ }
+ if(services.length)devices.push({name,services})
+ }
+ search.placeholder='搜索设备、服务、工具或别名'
+ search.setAttribute('aria-label',search.placeholder)
+ search.value=toolQuery
+ function branch(parent,kind,label,count,opened,remember){
+ const node=el(parent,'details','',kind)
+ const summary=el(node,'summary')
+ icon(summary,kind==='deviceNode'?'devices':'tools')
+ el(summary,'strong',label)
+ el(summary,'small',count,'push')
+ node.open=opened
+ node.ontoggle=()=>{
+ if(!node.isConnected)return
+ if(!toolQuery.trim())remember(node.open)
+ }
+ return node
+ }
+ function leaves(parent,tools){
+ for(const {tool,target,alias} of tools){
+ const leaf=el(parent,'details','','toolNode')
+ const summary=el(leaf,'summary')
+ el(summary,'code',tool.name)
+ if(alias)el(summary,'span','→ '+alias,'alias')
+ leaf.ontoggle=()=>{
+ if(!leaf.open||leaf.childElementCount>1)return
+ el(leaf,'small',target)
+ el(leaf,'pre',JSON.stringify(tool,null,2))
+ }
+ }
+ }
+ function draw(){
+ tree.replaceChildren()
+ const q=toolQuery.trim().toLowerCase()
+ for(const {name,services} of devices){
+ let count=0
+ const matches=[]
+ for(const {service,path,tools} of services){
+ const shown=q?tools.filter(t=>{
+ t.index??=(t.target+' '+(t.alias||'')+' '+JSON.stringify(t.tool)).toLowerCase()
+ return t.index.includes(q)
+ }):tools
+ if(shown.length){
+ count+=shown.length
+ matches.push({service,path,shown})
+ }
+ }
+ if(!count)continue
+ const device=branch(tree,'deviceNode',name,matches.length+' 个服务 · '+count+' 个工具',
+ !!q||!foldedDevices.has(name),open=>open?foldedDevices.delete(name):foldedDevices.add(name))
+ for(const {service,path,shown} of matches){
+ const node=branch(device,'serviceNode',service,shown.length+' 个工具',
+ !!q||openServices.has(path),open=>open?openServices.add(path):openServices.delete(path))
+ if(node.open)leaves(node,shown)
+ else node.addEventListener('toggle',()=>leaves(node,shown),{once:true})
+ }
+ }
+ if(!tree.childElementCount)el(tree,'p',q?'没有匹配的工具':'暂无已注册工具','hint')
+ }
+ function expand(open){
+ for(const node of tree.querySelectorAll('.deviceNode,.serviceNode'))node.open=open
+ }
+ button(head,'全部展开',()=>expand(true))
+ button(head,'全部收起',()=>expand(false))
+ search.oninput=()=>{toolQuery=search.value;draw()}
+ draw()
+}
 function render(){
  const agents=Object.entries(data.agents),stats=$('stats'),nav=$('nav'),body=$('body')
  stats.replaceChildren()
@@ -421,18 +534,15 @@ function render(){
  const query=search.value.trim().toLowerCase()
  for(const row of body.querySelectorAll('.item'))row.hidden=!row.textContent.toLowerCase().includes(query)
  }
- if(tab<2)for(const [name,a] of agents){
- if(tab===0){
+ if(tab===1)return renderCatalog(body,head,search,agents)
+ if(tab===0)for(const [name,a] of agents){
  const row=el(body,'div','','item row')
  el(row,'strong',name)
  el(row,'span',a.syncing?'正在同步':a.online?'在线':'离线',a.online?'pill':'pill off')
  if(a.online&&a.since)el(row,'small','连接于 '+new Date(a.since).toLocaleString())
  el(row,'span','','push')
  if(a.online&&!a.syncing)control(row,'重启全部','restart',name)
-
- }
  for(const [s,c] of Object.entries(a.services||{})){
- if(tab===0){
  const row=el(body,'div','','item row service')
  el(row,'code','/mcp/'+name+'/'+s)
  el(row,'span',({online:'在线',stopped:'已停止',offline:'离线',starting:'启动中',error:'异常'})[c.Status]||c.Status,c.Status==='online'?'pill':'pill off')
@@ -440,13 +550,6 @@ function render(){
  el(row,'span','','push')
  if(c.Status==='stopped')control(row,'启动','start',name,s)
  else{control(row,'重启','restart',name,s);control(row,'停止','stop',name,s)}
- }else for(const tool of c.Tools||[]){
- const d=el(body,'details','','item')
- const target=name+'/'+s+'/'+tool.name
- const alias=data.aliases?.[target]
- el(d,'summary',alias?target+' → '+alias:target)
- el(d,'pre',JSON.stringify(tool,null,2))
- }
  }}
  if(tab===2||tab===3)for(const [n,c] of Object.entries((tab===2?data.clients:data.groups)||{})){
  const row=el(body,'div','','row item')

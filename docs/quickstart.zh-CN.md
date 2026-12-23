@@ -42,7 +42,7 @@ go build -o mcp-tunnel .
 2. 在 MCP 客户端选择 Streamable HTTP，地址填 `http://127.0.0.1:3000/mcp/home/demo`。请求头为 `Authorization: Bearer <key>`，将 `<key>` 换成同一文件中的 `clients.assistant.token`。不要给客户端分发管理密钥或设备密钥。
 3. 用空参数 `{}` 调用 `hello`，应收到 `Hello from the private network`。在两个终端分别按 Ctrl+C 即可停止。演示配置记录了可执行文件的绝对路径，移动文件后需同步更新。
 
-打开「工具目录」展开工具，查看原始名称和输入参数。下图额外连接了 `office` 设备以展示别名，默认演示只有 `home`。
+在「工具目录」中按设备、服务逐级展开，点击工具查看完整路径和输入参数。搜索设备、服务、工具或别名时会自动展开匹配分支，清空搜索后恢复原来的展开状态。下图额外连接了 `office` 设备以展示别名，默认演示只有 `home`。
 
 ![工具定义与别名](images/tools.png)
 

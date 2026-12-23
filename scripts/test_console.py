@@ -319,6 +319,61 @@ def check_control(page):
     assert d.locator("button").count() == 0
 
 
+def check_catalog(page):
+    tools = [{"name": f"tool_{i}"} for i in range(1000)]
+    tools[7].update(description="find this description", inputSchema={"required": ["needle"]})
+    snapshot = {
+        "agents": {
+            "home": {"online": True, "services": {
+                "demo": {"Tools": tools}, "extra": {"Tools": [{"name": "hello"}]}}},
+            "office": {"online": True, "services": {"demo": {"Tools": [{"name": "tool_7"}]}}},
+            "empty": {"online": False},
+        },
+        "aliases": {"home/demo/tool_7": "greet"},
+        "calls": 0, "inflight": 0, "failed": 0,
+    }
+
+    def catalog(route):
+        route.fulfill(json=snapshot)
+
+    page.route("**/api", catalog)
+    page.click("#refresh")
+    page.get_by_text("/mcp/home/extra", exact=True).wait_for()
+    page.get_by_role("button", name="工具目录").click()
+    assert page.locator(".deviceNode").count() == 2
+    assert page.locator(".serviceNode").count() == 3
+    assert page.locator(".toolNode").count() == 0
+    page.locator(".serviceNode > summary").nth(1).click()
+    page.get_by_text("hello", exact=True).wait_for()
+    page.locator(".deviceNode > summary").last.click()
+    for term in ("GREET", "home/demo/tool_777 ", "find this description", "needle"):
+        page.fill("#search", term)
+        assert page.locator(".deviceNode").count() == 1
+        assert page.locator(".toolNode:visible").count() == 1
+    page.click(".toolNode summary")
+    page.locator(".toolNode pre").wait_for()
+    assert "needle" in page.inner_text(".toolNode pre")
+    page.fill("#search", "no-such-tool")
+    page.get_by_text("没有匹配的工具").wait_for()
+    page.fill("#search", "")
+    page.get_by_text("hello", exact=True).wait_for()
+    assert page.locator(".deviceNode[open]").count() == 1
+    assert page.locator(".serviceNode[open]").count() == 1
+    page.click("#refresh")
+    page.get_by_text("hello", exact=True).wait_for()
+    page.get_by_text("全部展开", exact=True).click()
+    page.locator(".toolNode").nth(1001).wait_for()
+    assert not page.locator(".toolNode pre").count()
+    page.get_by_text("全部收起", exact=True).click()
+    assert not page.locator(".catalog details[open]").count()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.fill("#search", "office")
+    assert page.locator(".toolNode:visible").count() == 1
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.unroute("**/api", catalog)
+    print("Catalog tree passed (1,002 tools)")
+
+
 def check_edits(page, binary, directory):
     page.click("#generate")
     outputs = page.locator("#files textarea")
@@ -366,5 +421,6 @@ if __name__ == "__main__":
         check_generator(page, binary, Path(tmp))
         check_control(page)
         check_edits(page, binary, Path(tmp))
+        check_catalog(page)
         browser.close()
         print("Console tests passed")
