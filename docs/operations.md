@@ -23,6 +23,10 @@ Use a Bearer admin key except for the probes. The dashboard omits credentials.
 | POST | /api/agents/{id}/servers/{service}/{op} | Request start, stop or restart, then check status |
 | POST | /api/config/reload | Read and validate the Relay configuration |
 
+Control requests return success once the Agent accepts the command into its queue. Check the service catalog for completion. A full queue or missing acknowledgement returns HTTP 502. A timeout can leave the outcome unknown. Check service state before retrying.
+
+Agent 确认命令入队后管理接口返回成功，实际执行结果请查看服务状态。队列满或未收到确认时返回 HTTP 502。超时后命令可能已执行，重试前请先检查状态。
+
 ## Sessions and recovery · 会话与恢复
 
 An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay expires idle sessions after 15 minutes. Workers reclaim abandoned sessions after 20 minutes. Stateless clients cannot expect persistent state across requests.

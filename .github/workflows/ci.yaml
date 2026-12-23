@@ -83,7 +83,14 @@ jobs:
         with:
           name: mcp-tunnel-binaries
           path: bin
-      - run: gh release create "$GITHUB_REF_NAME" bin/mcp-tunnel-* bin/SHA256SUMS --verify-tag --generate-notes
+      - name: Publish tagged release
+        shell: bash
+        run: |
+          flags=()
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" bin/mcp-tunnel-* bin/SHA256SUMS --verify-tag --generate-notes "${flags[@]}"
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

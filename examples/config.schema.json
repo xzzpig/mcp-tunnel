@@ -40,7 +40,17 @@
       "$ref": "#/$defs/strings"
     },
     "aliases": {
-      "$ref": "#/$defs/strings"
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}/[a-zA-Z0-9_.-]{1,128}$",
+        "not": {
+          "pattern": "^groups/"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.-]{1,128}$"
+      }
     },
     "groups": {
       "$ref": "#/$defs/grants"
@@ -50,8 +60,7 @@
       "additionalProperties": {
         "type": "object",
         "required": [
-          "token",
-          "allow"
+          "token"
         ],
         "properties": {
           "token": {
@@ -262,7 +271,7 @@
             },
             "concurrency": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 4096
             },
             "callbacks": {

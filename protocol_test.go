@@ -56,6 +56,12 @@ func TestPromptCollision(t *testing.T) {
 }
 
 func TestSubscriptionIsolation(t *testing.T) {
+	for _, version := range []string{"2025-11-25", "2026-07-28"} {
+		t.Run(version, func(t *testing.T) { testSubscriptions(t, version) })
+	}
+}
+
+func testSubscriptions(t *testing.T, version string) {
 	ctx := t.Context()
 	s := mcp.NewServer(app, &mcp.ServerOptions{SubscribeHandler: func(context.Context, *mcp.SubscribeRequest) error { return nil }, UnsubscribeHandler: func(context.Context, *mcp.UnsubscribeRequest) error { return nil }})
 	s.AddResource(&mcp.Resource{URI: "demo://news", Name: "news"}, nil)
@@ -75,7 +81,7 @@ func TestSubscriptionIsolation(t *testing.T) {
 			},
 			ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) { changed <- struct{}{} },
 		})
-		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: version})
 		must(t, err)
 		defer cs.Close()
 		if i == 0 {

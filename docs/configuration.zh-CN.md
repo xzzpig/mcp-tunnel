@@ -140,7 +140,7 @@ mcpServers:
 | `mcpServers` | 映射 | 内联服务定义。空目录写 `{}`。 |
 | `include` | 数组 | 外部配置引用。与 `mcpServers` 至少提供一项，也可同时使用。 |
 
-Relay 和 OIDC 地址要求 HTTPS，仅 `localhost`、`127.0.0.1` 和 `[::1]` 可以使用 HTTP。地址不能内嵌账号密码，建议使用不带查询参数和片段的根地址。
+Relay 和 OIDC 地址要求 HTTPS，仅 `localhost`、`127.0.0.1` 和 `[::1]` 可以使用 HTTP。地址不能内嵌账号密码，根地址不得带查询参数或片段。
 
 ### `mcpServers.<id>` 服务字段
 

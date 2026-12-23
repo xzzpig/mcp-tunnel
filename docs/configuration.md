@@ -140,7 +140,7 @@ mcpServers:
 | `mcpServers` | map | Inline service definitions. Use `{}` for an empty catalog. |
 | `include` | array | External files. Supply `mcpServers`, `include` or both. |
 
-Relay and OIDC base URLs require HTTPS except for HTTP on `localhost`, `127.0.0.1` or `[::1]`. Embedded credentials are rejected. Use a clean base URL without query or fragment.
+Relay and OIDC base URLs require HTTPS except for HTTP on `localhost`, `127.0.0.1` or `[::1]`. Embedded credentials are rejected. Base URLs must not include a query or fragment.
 
 ### Service fields under `mcpServers.<id>`
 

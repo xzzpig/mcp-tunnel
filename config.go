@@ -60,7 +60,7 @@ func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))
 func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 func endpoint(raw string) bool {
 	u, e := url.Parse(raw)
-	return e == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")))
+	return e == nil && !strings.ContainsAny(raw, "?#") && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")))
 }
 
 func rules(rs []string) error {
@@ -168,8 +168,9 @@ func load(path, mode string) (Config, error) {
 		}
 	}
 	for k, v := range c.Aliases {
-		if rules([]string{k}) != nil || !nameRE.MatchString(v) {
-			return c, errors.New("invalid alias")
+		parts := strings.Split(k, "/")
+		if len(parts) != 3 || !idRE.MatchString(parts[0]) || parts[0] == "groups" || !serviceRE.MatchString(parts[1]) || !nameRE.MatchString(parts[2]) || !nameRE.MatchString(v) {
+			return c, fmt.Errorf("invalid alias %q: expected exact device/service/tool and a valid tool name", k)
 		}
 	}
 	if c.OIDC.Issuer != "" && (!endpoint(c.OIDC.Issuer) || !endpoint(c.OIDC.Public) || c.OIDC.Audience == "") {

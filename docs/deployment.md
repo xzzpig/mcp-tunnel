@@ -32,11 +32,11 @@ docker run --rm --read-only -p 127.0.0.1:3000:3000 \
 
 ## Docker Compose · 本地构建
 
-On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksums. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. The development tag moves, so use a digest for reproducible deployments.
+On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksums. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. Tags such as `v1.0.0-rc.1` create a pre-release and never replace Latest. The development tag moves, so use a digest for reproducible deployments.
 
 [Compose](../compose.yaml) binds to loopback and mounts `./config` read-only. Prepare `relay.yaml` as above. The default container and Kubernetes templates do not inject your shell variables. Use complete values in the mounted file or explicitly supply the referenced variables.
 
-[Compose](../compose.yaml) 默认只监听本机，只读挂载 `./config`。先按上文准备 `relay.yaml`，再在 Linux 上构建并启动。容器和 Kubernetes 模板不会自动传入当前终端的变量，请在挂载文件中填写实际值，或显式注入引用的变量。
+[Compose](../compose.yaml) 默认只监听本机，只读挂载 `./config`。先按上文准备 `relay.yaml`，再在 Linux 上构建并启动。带预发布标识的标签（如 `v1.0.0-rc.1`）会创建预发布版本，不更新 Latest。容器和 Kubernetes 模板不会自动传入当前终端的变量，请在挂载文件中填写实际值，或显式注入引用的变量。
 
 ```sh
 ./scripts/build.sh
