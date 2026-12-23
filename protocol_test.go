@@ -228,3 +228,34 @@ func BenchmarkResourceRead(b *testing.B) {
 		}
 	}
 }
+
+func TestTemplateTimeoutPublishesOtherChanges(t *testing.T) {
+	s := demoServer()
+	s.AddResourceTemplate(&mcp.ResourceTemplate{Name: "doc", URITemplate: "demo://doc/{id}"}, nil)
+	var stall atomic.Bool
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "resources/templates/list" && stall.Load() {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return next(ctx, method, req)
+		}
+	})
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
+	defer up.Close()
+	w := onlineWorker()
+	w.cfg.URL = up.URL
+	w.cfg.Timeout = time.Second
+	cs, err := w.connect(t.Context(), "")
+	must(t, err)
+	defer cs.Close()
+	must(t, w.refresh(t.Context(), cs))
+	stall.Store(true)
+	s.RemoveTools("hello")
+	must(t, w.refresh(t.Context(), cs))
+	cat := w.info.Load()
+	if cat.Status != "online" || len(cat.Tools) != 0 || len(cat.Templates) != 1 || cat.Templates[0].Name != "doc" {
+		t.Fatalf("expected tool removal with previous template retained: %s", encode(cat))
+	}
+}

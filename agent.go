@@ -248,8 +248,8 @@ func collect[T any](seq iter.Seq2[T, error]) ([]T, error) {
 	return result, nil
 }
 
-func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
-	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
+func (w *worker) refresh(cycle context.Context, cs *mcp.ClientSession) error {
+	ctx, cancel := context.WithTimeout(cycle, w.cfg.Timeout)
 	defer cancel()
 	if w.cfg.URL != "" {
 		var drain func()
@@ -289,7 +289,8 @@ func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
 		}
 	}
 	if string(encode(cat)) != string(encode(w.info.Load())) {
-		w.publishIfActive(ctx, cat)
+		// A template timeout can leave a usable catalog. A stopped cycle cannot.
+		w.publishIfActive(cycle, cat)
 	}
 	return nil
 }
@@ -341,7 +342,7 @@ func (w *worker) discover(ctx context.Context) (healthy bool) {
 		case <-tick.C:
 			w.clear(false)
 			if p := w.agent.link.Load(); p != nil {
-				w.checkSubscriptions(p)
+				w.checkSessions(p, false)
 			}
 		}
 	}
@@ -584,11 +585,12 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 
 // A release may have been lost while disconnected. Only the Relay knows
 // which downstream bindings survived; check them again after reconnect.
-func (w *worker) checkSubscriptions(p *Peer) {
+// Periodic checks only need subscriptions, which bypass idle cleanup.
+func (w *worker) checkSessions(p *Peer, reconnect bool) {
 	w.mu.Lock()
 	var ids []string
 	for id, s := range w.sessions {
-		if len(s.subscriptions) > 0 {
+		if reconnect || len(s.subscriptions) > 0 {
 			ids = append(ids, id)
 		}
 	}
@@ -628,7 +630,7 @@ func runAgent(ctx context.Context, c Config) {
 			p.send(Frame{Kind: "catalog-ready"})
 			go func() {
 				for _, w := range a.services {
-					w.checkSubscriptions(p)
+					w.checkSessions(p, true)
 				}
 			}()
 			p.run(a.handle)

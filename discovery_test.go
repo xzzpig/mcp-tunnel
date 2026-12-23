@@ -176,7 +176,7 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 		w.clear(false)
 	}
 	expire()
-	w.checkSubscriptions(p)
+	w.checkSessions(p, false)
 	must(t, srv.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
 	select {
 	case u := <-events:
@@ -195,6 +195,60 @@ func TestSubscriptionIdleAndReconciliation(t *testing.T) {
 	// Simulate a release lost while offline. No downstream binding exists.
 	_, err = w.agent.handle(ctx, Frame{Kind: "call", Session: "orphan", Service: w.name, Method: "resources/subscribe", Data: encode(mcp.SubscribeParams{URI: "demo://news"})})
 	must(t, err)
-	w.checkSubscriptions(p)
+	w.checkSessions(p, false)
 	waitFor(t, empty)
+}
+
+// A fresh Relay has no bindings and cannot send releases for old clients.
+// TestGateway covers reconnecting to the same Relay with bindings intact.
+func TestRelayRestartReleasesOrdinarySession(t *testing.T) {
+	srv := demoServer()
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	t.Cleanup(up.Close)
+	f := setup(t)
+	next, err := newRelay(t.Context(), f.r.path)
+	must(t, err)
+	before, after := f.r.handler(), next.handler()
+	var restarted atomic.Bool
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if restarted.Load() {
+			after.ServeHTTP(w, r)
+		} else {
+			before.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(endpoint.Close)
+	f.url = endpoint.URL
+	f.start(t, Service{URL: up.URL, Timeout: 4 * time.Second, Concurrency: 2})
+	call := func() {
+		result, err := f.client(t, "/home/demo").CallTool(t.Context(), &mcp.CallToolParams{Name: "greet"})
+		must(t, err)
+		if result.IsError {
+			t.Fatal(result)
+		}
+	}
+	call()
+	count := func() int {
+		n := 0
+		for range srv.Sessions() {
+			n++
+		}
+		return n
+	}
+	if count() != 2 {
+		t.Fatal("expected discovery and ordinary sessions")
+	}
+	restarted.Store(true)
+	f.r.mu.Lock()
+	f.r.devices["home"].link.stop()
+	f.r.mu.Unlock()
+	waitFor(t, func() bool {
+		next.mu.Lock()
+		defer next.mu.Unlock()
+		d := next.devices["home"]
+		return d != nil && d.catalogReady
+	})
+	// Only discovery should remain, even with the old client still open.
+	waitFor(t, func() bool { return count() == 1 })
+	call()
 }
