@@ -14,11 +14,12 @@ flowchart LR
 
 The `dev` branch tracks `1.0.0-rc.1`. Get the matching binary from the `mcp-tunnel-binaries` artifact of a successful [Actions run](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). Choose linux, darwin (macOS) or windows and amd64 (Intel/AMD) or arm64 (including Apple Silicon). Rename it to `mcp-tunnel` or `mcp-tunnel.exe`. On Unix, run `chmod +x ./mcp-tunnel`.
 
-To build from source, use the Go version in [go.mod](../go.mod). On Windows use `mcp-tunnel.exe` as the output filename.
+To build from source, install the Go version in [go.mod](../go.mod), Node.js 24 and npm. Generate assets before the first build and after frontend changes. Prebuilt binaries run without Node.js. On Windows use `mcp-tunnel.exe` as the output filename.
 
 ```sh
 git clone --branch dev https://github.com/xzzpig/mcp-tunnel.git
 cd mcp-tunnel
+go generate ./...
 go build -o mcp-tunnel .
 ```
 

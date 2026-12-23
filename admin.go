@@ -21,6 +21,9 @@ import (
 //go:embed admin.html
 var page []byte
 
+//go:generate npm --prefix web ci --no-audit --no-fund
+//go:generate npm --prefix web run build
+
 //go:embed web/dist/center.js
 var centerJS []byte
 

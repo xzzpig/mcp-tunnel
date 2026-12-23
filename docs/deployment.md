@@ -32,7 +32,9 @@ docker run --rm --read-only -p 127.0.0.1:3000:3000 \
 
 ## Docker Compose · 本地构建
 
-On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksums. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. Tags such as `v1.0.0-rc.1` create a pre-release and never replace Latest. Only the Docker tag replaces `+` with `_`, so `v1.0.0+build-42` publishes `v1.0.0_build-42` and keeps the original GitHub Release tag. The development tag moves, so use a digest for reproducible deployments.
+On Linux, install Go, Node.js 24 and npm. Run `./scripts/build.sh` to generate the frontend once with `go generate ./...` and compile six CGO-free binaries with checksums. The runtime image needs no Node.js. The script uses the host CA bundle for the container. Set SSL_CERT_FILE to a trusted public CA bundle if necessary. GitHub Actions builds artifacts on pushes. Successful pushes to `dev` refresh `ghcr.io/xzzpig/mcp-tunnel:dev`. A pushed `v*` tag publishes its own image and a GitHub Release. Tags such as `v1.0.0-rc.1` create a pre-release and never replace Latest. Only the Docker tag replaces `+` with `_`, so `v1.0.0+build-42` publishes `v1.0.0_build-42` and keeps the original GitHub Release tag. The development tag moves, so use a digest for reproducible deployments.
+
+Linux 源码构建需要 Go、Node.js 24 和 npm。`./scripts/build.sh` 调用一次 `go generate ./...`，将同一份前端嵌入六个目标平台的二进制文件。运行镜像无需 Node.js。
 
 镜像标签会将版本构建元数据分隔符 `+` 转换成 `_`。例如 Git 标签 `v1.0.0+build-42` 对应镜像标签 `v1.0.0_build-42`，GitHub Release 保留原始标签。
 

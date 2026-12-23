@@ -26,12 +26,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check embedded configuration center
-        working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          git diff --exit-code --stat -- dist
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Generate embedded frontend
+        run: go generate ./...
       - run: go vet ./... && go test -race ./...
       - uses: azure/setup-helm@v4
         with:
@@ -40,7 +38,7 @@ jobs:
         shell: bash
       - name: Test Helm OCI versions and retention locally
         run: ./scripts/test-chart.sh
-      - run: ./scripts/build.sh
+      - run: ./scripts/build.sh --skip-generate
       - name: Test Helm values, configuration generator and batch controls
         env:
           URL_PARITY: ${{ inputs.url_parity }}

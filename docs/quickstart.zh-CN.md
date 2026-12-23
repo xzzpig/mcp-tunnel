@@ -14,11 +14,12 @@ flowchart LR
 
 当前 `dev` 分支为 `1.0.0-rc.1` 开发版。在 [Actions](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 成功运行的记录中下载 `mcp-tunnel-binaries` 构建产物。按系统选择 linux、darwin（macOS）或 windows，按 CPU 选择 amd64（Intel/AMD）或 arm64（含 Apple Silicon）。将文件重命名为 `mcp-tunnel` 或 `mcp-tunnel.exe`，Unix 系统执行 `chmod +x ./mcp-tunnel`。
 
-从源码构建时，请使用 [go.mod](../go.mod) 指定的 Go 版本。Windows 用户请将输出文件名改为 `mcp-tunnel.exe`。
+从源码构建时，请使用 [go.mod](../go.mod) 指定的 Go 版本，并安装 Node.js 24 和 npm。首次构建或前端更新后先生成资源。预编译程序运行时无需 Node.js。Windows 用户请将输出文件名改为 `mcp-tunnel.exe`。
 
 ```sh
 git clone --branch dev https://github.com/xzzpig/mcp-tunnel.git
 cd mcp-tunnel
+go generate ./...
 go build -o mcp-tunnel .
 ```
 

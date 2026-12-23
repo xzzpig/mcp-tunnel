@@ -35,6 +35,15 @@ MCP Tunnel is in development. Download `mcp-tunnel-binaries` from a successful [
 
 Open the [console](http://127.0.0.1:3000/) with `admin` from `mcp-tunnel.local/relay.json`. [Call your first tool](docs/quickstart.md) or [deploy the dev image](docs/deployment.md).
 
+## Build from source
+
+Use the Go version in [go.mod](go.mod), Node.js 24 and npm at the repository root. The resulting binary embeds the frontend and runs without Node.js.
+
+```sh
+go generate ./...
+go build -o mcp-tunnel .
+```
+
 [Measurements](docs/measurements.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Acknowledgements

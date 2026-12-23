@@ -4,6 +4,7 @@ Branch from `dev` and target `dev` in pull requests. Use the Go version in [go.m
 
 ```sh
 go mod verify
+go generate ./...
 gofmt -l *.go
 go vet ./...
 go test -race ./...
@@ -16,15 +17,13 @@ Add regression tests for changed behavior. Keep configuration examples, the edit
 
 ### Configuration center / 配置中心
 
-The Go binary embeds the checked-in `web/dist` assets. Only frontend changes require Node.js 24. Build and commit the output alongside source changes. CI checks the generated files.
+Install Node.js 24 with npm for source builds. Run `go generate ./...` from the repository root after checkout and whenever the frontend or lockfile changes. It installs locked dependencies with `npm ci`, checks TypeScript and builds the assets embedded by Go. Commit the sources and lockfile. Git ignores `web/node_modules/` and `web/dist/`.
 
-Go 使用仓库内预构建的静态资源。仅修改配置中心时需 Node.js 24，请将源码与构建产物一并提交。
+源码构建需要 Node.js 24 和 npm。首次检出、修改前端或更新锁文件后，在仓库根目录执行 `go generate ./...`。它按锁文件安装依赖，检查 TypeScript，再生成供 Go 嵌入的资源。只提交源码和锁文件，生成目录由 Git 忽略。
 
-```sh
-npm ci --prefix web
-npm run build --prefix web
-go build -o mcp-tunnel .
-```
+`go build`, `go test` and `go vet` do not run generators automatically. On Linux, `./scripts/build.sh` generates once for all six targets. CI passes `--skip-generate` to reuse the assets it already tested.
+
+`go build`、`go test` 和 `go vet` 不会自动生成资源。Linux 跨平台脚本 `./scripts/build.sh` 只生成一次前端。CI 先生成并测试，再通过 `--skip-generate` 复用同一份资源。
 
 ### Console tests / 管理台测试
 

@@ -35,6 +35,15 @@
 
 使用 `mcp-tunnel.local/relay.json` 中的 `admin` 登录[管理台](http://127.0.0.1:3000/)。接下来可以[调用第一个工具](docs/quickstart.zh-CN.md)，或[部署 dev 镜像](docs/deployment.md)。
 
+## 从源码构建
+
+在仓库根目录使用 [go.mod](go.mod) 指定的 Go 版本、Node.js 24 和 npm。前端资源嵌入单个二进制文件，部署时无需 Node.js。
+
+```sh
+go generate ./...
+go build -o mcp-tunnel .
+```
+
 [本地实测](docs/measurements.md) · [参与开发](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新记录](CHANGELOG.md)
 
 ## 致谢

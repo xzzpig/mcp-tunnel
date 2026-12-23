@@ -1,5 +1,14 @@
 #!/bin/sh
 set -eu
+cd "$(dirname "$0")/.."
+
+# CI already generated the embedded assets before running Go tests.
+case "${1:-}" in
+  "") go generate ./... ;;
+  --skip-generate) ;;
+  *) echo "Usage: $0 [--skip-generate]" >&2; exit 2 ;;
+esac
+
 mkdir -p bin
 cp "${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" bin/ca-certificates.crt
 export CGO_ENABLED=0
