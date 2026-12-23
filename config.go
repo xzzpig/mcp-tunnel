@@ -68,8 +68,8 @@ func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]by
 var numericHost = regexp.MustCompile(`(?i)(^|\.)([0-9]+|0x[0-9a-f]*)\.?$`)
 
 // Like browser host parsing, apply UTS #46 mappings without imposing STD3
-// restrictions on local DNS names such as mcp_host.
-var hostMapping = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
+// restrictions on names such as mcp_host or hyphen checks on us--east.
+var hostMapping = idna.New(idna.MapForLookup(), idna.StrictDomainName(false), idna.CheckHyphens(false))
 var zoneID = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
 func parseHTTPAddress(raw string) (*url.URL, bool) {

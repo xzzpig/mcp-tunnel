@@ -106,7 +106,7 @@ Relay and upstream URLs require a host, valid percent escapes and a port in 1–
 
 Unicode domain names are supported. Hostnames that map to numeric addresses under IDNA must use canonical ASCII IPv4. For HTTP and SSE upstreams, percent-encode non-ASCII characters and reserved delimiters in usernames and passwords. For example, write `p[ass]` as `p%5Bass%5D`. Query strings are preserved.
 
-For a scoped IPv6 upstream, write `http://[fe80::1%25eth0]:8080/mcp`. The `%25` separates the IPv6 address from a nonempty interface name or index on the Agent host. Use ASCII letters, digits, `.`, `_`, `~` or `-`. Relay and OIDC base URLs do not accept zone identifiers.
+For a scoped IPv6 upstream, write `http://[fe80::1%25eth0]:8080/mcp`. The `%25` separates the IPv6 address from a nonempty interface name or index on the Agent host. Use ASCII letters, digits, `.`, `_`, `~` or `-`. Relay and OIDC base URLs do not accept zone identifiers. Percent escapes in the interface name are decoded once for validation. For example, `eth%30` represents `eth0`. Raw ASCII control characters and DEL are rejected in URLs.
 
 [Download the demo](../examples/agent.yaml). The following file shows three transport options. Replace the example addresses and executable path. Only `demo` has grants in the Relay example.
 

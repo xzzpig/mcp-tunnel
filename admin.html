@@ -277,7 +277,7 @@ function showFile(role,yaml){
 }
 function httpAddress(raw,relay){
  const parts=/^(https?):\/\/([^/?#]+)(.*)$/i.exec(raw)
- if(!parts||/[\s\\]|%(?![0-9a-f]{2})/i.test(raw))return
+ if(!parts||/[\x00-\x1f\x7f\s\\]|%(?![0-9a-f]{2})/i.test(raw))return
  const [,scheme,authority,tail]=parts
  if(relay&&(/@/.test(authority)||/[?#]/.test(tail)))return
  const at=authority.lastIndexOf('@')
@@ -290,9 +290,13 @@ function httpAddress(raw,relay){
  if(hostPort.includes('%')){
  // Browsers cannot parse a scoped IPv6 literal. Validate the zone separately,
  // then parse the address and port without it. Export the original URL.
- const zone=/^\[([a-f0-9:.]+)%25[a-z0-9._~-]+\](:\d+)?$/i.exec(hostPort)
+ const zone=/^\[([a-f0-9:.]+)%25([a-z0-9._~%-]+)\](:\d+)?$/i.exec(hostPort)
  if(relay||!zone)return
- check=scheme+'://['+zone[1]+']'+(zone[2]||'')+tail
+ // Decode exactly once. A second delimiter or nested escape leaves a '%'.
+ try{
+ if(!/^[a-z0-9._~-]+$/i.test(decodeURIComponent(zone[2])))return
+ }catch{return}
+ check=scheme+'://['+zone[1]+']'+(zone[3]||'')+tail
  }
  let parsed
  try{parsed=new URL(check)}catch{return}

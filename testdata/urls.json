@@ -58,5 +58,19 @@
   {"url":"http://[127.0.0.1%25eth0]/mcp","relay":false,"upstream":false},
   {"url":"http://nas%25eth0/mcp","relay":false,"upstream":false},
   {"url":"http://[fe80::1%25eth0]:65536/mcp","relay":false,"upstream":false},
-  {"url":"http://user:p%40ss@[fe80::1%25eth0]:8080/mcp?v=2","relay":false,"upstream":true}
+  {"url":"http://user:p%40ss@[fe80::1%25eth0]:8080/mcp?v=2","relay":false,"upstream":true},
+  {"url":"https://us--east.example.org","relay":true,"upstream":true},
+  {"url":"https://a--b.example.org","relay":true,"upstream":true},
+  {"url":"https://xn--fsqu00a.xn--0zwm56d/mcp","relay":true,"upstream":true},
+  {"url":"https://us--east.例子.测试/path","relay":true,"upstream":true},
+  {"url":"https://[fe80::1%25eth%30]/mcp","relay":false,"upstream":true},
+  {"url":"http://[fe80::1%25%65th0]:8080/mcp?name=x%20y","relay":false,"upstream":true},
+  {"url":"https://[fe80::1%25net%2D1%2e2]/sse","relay":false,"upstream":true},
+  {"url":"https://[fe80::1%25eth%252F]/mcp","relay":false,"upstream":false},
+  {"url":"https://[fe80::1%25eth%2F]/mcp","relay":false,"upstream":false},
+  {"url":"https://[fe80::1%25eth%20]/mcp","relay":false,"upstream":false},
+  {"url":"https://[fe80::1%25eth%G0]/mcp","relay":false,"upstream":false},
+  {"url":"https://example.org/a\u0001z","relay":false,"upstream":false},
+  {"url":"https://example.org/a\u007fz","relay":false,"upstream":false},
+  {"url":"https://example.org/a%01z%7F","relay":true,"upstream":true}
 ]

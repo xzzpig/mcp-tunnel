@@ -1,4 +1,5 @@
 """Exercise the local generator and per-service retries with Chromium and Playwright."""
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,39 @@ def validate_pair(fields, binary, directory):
         subprocess.run([binary, "validate", "-mode", role, "-config", config],
                        check=True, stdout=subprocess.DEVNULL)
     return contents
+
+
+def check_url_parity(page, binary, directory):
+    # Compare production validators directly. The fixed fixtures separately
+    # assert the expected decision, even if both validators make the same error.
+    hosts = ("example.org", "us--east.example.org", "例子.测试", "localhost",
+             "127.0.0.1", "127.1", "１２７.１", "[::1]", "[fe80::1%25eth%30]",
+             "[fe80::1%25eth%252e]", "[fe80::1%25en0]", "xn--fsqu00a.example")
+    paths = ("/mcp", "/a%23b", "/a\x01z", "/a%ZZ", "/sse?q=a%20b", "/mcp#part")
+    urls = [f"{scheme}://{auth}{host}{port}{path}" for scheme, auth, host, port, path
+            in product(("http", "https"), ("", "user:p%40ss@"), hosts,
+                       ("", ":8443", ":65536"), paths)]
+    config = directory / "parity.json"
+    mismatches = []
+    for mode in ("relay", "http", "sse"):
+        relay = mode == "relay"
+        decisions = page.evaluate(
+            "([urls, relay]) => urls.map(url => !!httpAddress(url, relay))", [urls, relay])
+        for raw, browser_ok in zip(urls, decisions, strict=True):
+            upstream = {"type": "http" if relay else mode,
+                        "url": "http://localhost/mcp" if relay else raw}
+            doc = {"relay": raw if relay else "https://example.org", "name": "home",
+                   "token": "x" * 64, "mcpServers": {"demo": upstream}}
+            config.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            result = subprocess.run([binary, "validate", "-mode", "agent", "-config", config],
+                                    capture_output=True, text=True, timeout=5)
+            if result.returncode:
+                expected = "relay URL" if relay else "invalid HTTP or SSE service"
+                assert result.returncode == 1 and expected in result.stderr, result.stderr
+            if browser_ok != (result.returncode == 0):
+                mismatches.append((mode, raw, browser_ok, result.returncode == 0))
+    assert not mismatches, (len(mismatches), mismatches[:10])
+    print(f"Browser / Go URL parity passed ({len(urls)} URLs x 3 modes)")
 
 
 def check_generator(page, binary, directory):
@@ -230,6 +264,7 @@ if __name__ == "__main__":
         page.route("**/*", lambda route: route.abort())
         page.route("http://127.0.0.1/", lambda route: route.fulfill(content_type="text/html", body=html))
         page.goto("http://127.0.0.1/")
+        check_url_parity(page, binary, Path(tmp))
         check_generator(page, binary, Path(tmp))
         check_control(page)
         check_edits(page, binary, Path(tmp))

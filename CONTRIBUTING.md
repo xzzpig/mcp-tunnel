@@ -55,3 +55,9 @@ The regular race suite covers the following paths over local transports. Run the
 [URL fixtures](testdata/urls.json) drive both `TestURLConfigurationMatrix` and `scripts/test_console.py`. Each input is checked as a Relay URL and as an HTTP and SSE upstream. The browser test validates each exported pair with the compiled CLI. It also checks stdio arguments and a prefixed `.mcp.json` import. Add new URL edge cases to the shared file so both suites run them in CI.
 
 Go 和 Chromium 共用同一份 URL 样例，分别验证 Relay 地址和 HTTP、SSE 上游。`relay` 和 `upstream` 表示是否允许，`relayOutput` 可指定规范化后的输出。浏览器测试用编译出的 CLI 逐份校验导出的配置，并检查 stdio 参数和带前缀的 `.mcp.json` 引用。新增地址边界用例时请更新共享文件，CI 会运行两套测试。
+
+### Browser and Go URL comparison / 浏览器与 Go URL 差异测试
+
+The console test also runs `check_url_parity`. It combines schemes, credentials, DNS and IP hosts, ports, paths, queries and fragments in a deterministic order. Chromium runs the generator's `httpAddress` function. The compiled CLI independently validates the original input in a temporary Agent config for each mode. A mismatch reports the mode, URL and both decisions. Use synthetic credentials only. Add a fixed fixture with an explicit expectation for each regression so a shared mistake cannot silently pass.
+
+管理台测试中的 `check_url_parity` 按固定顺序组合协议、认证信息、域名与 IP、端口、路径、查询参数和片段。Chromium 执行生成器的 `httpAddress`，编译出的 CLI 在三种模式下分别校验原始输入。结果不同时会列出模式、URL 和两侧判断，请只使用虚构凭据。修复差异后，另加带有明确预期的固定样例，避免两端同时出错而未被发现。
