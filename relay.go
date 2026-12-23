@@ -101,6 +101,13 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 		if !serviceRE.MatchString(f.Service) {
 			return nil, errors.New("invalid service")
 		}
+		if f.Kind == "check-session" {
+			b, ok := r.bindings.Load(f.Session)
+			if !ok || b.(*binding).target.device != name || b.(*binding).target.service != f.Service {
+				return nil, p.send(Frame{Kind: "release", Session: f.Session, Service: f.Service})
+			}
+			return nil, nil
+		}
 		if f.Kind == "catalog" {
 			var c Catalog
 			if json.Unmarshal(f.Data, &c) != nil || slices.Contains(c.Tools, nil) || slices.Contains(c.Prompts, nil) || slices.Contains(c.Resources, nil) || slices.Contains(c.Templates, nil) {

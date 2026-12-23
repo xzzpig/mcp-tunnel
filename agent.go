@@ -20,9 +20,26 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// The SDK sends notifications/cancelled asynchronously using a detached
+// copy of the original context. Keep HTTP sessions open until that POST
+// returns (or a short grace period elapses) during explicit shutdown.
+type cancelTrace struct {
+	call context.Context
+	sent chan struct{}
+}
+type cancelTraceKey struct{}
+
 type headers map[string]string
 
 func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
+	if trace, ok := r.Context().Value(cancelTraceKey{}).(*cancelTrace); ok && r.Method == http.MethodPost && trace.call.Err() != nil && r.Context().Err() == nil {
+		defer func() {
+			select {
+			case trace.sent <- struct{}{}:
+			default:
+			}
+		}()
+	}
 	q := r.Clone(r.Context())
 	for k, v := range h {
 		q.Header.Set(k, v)
@@ -50,11 +67,16 @@ type worker struct {
 	sessions       map[string]*localSession
 }
 type localSession struct {
-	ready  chan struct{}
-	cancel context.CancelFunc
-	client *mcp.ClientSession
-	last   time.Time
-	active int
+	// Discovery can reconnect without ending the lifetime of a business session.
+	life          context.Context
+	subscriptions map[string]bool
+	subGate       chan struct{}
+	ready         chan struct{}
+	cancel        context.CancelFunc
+	client        *mcp.ClientSession
+	last          time.Time
+	active        int
+	calls         sync.WaitGroup
 }
 
 func (w *worker) publish(cat *Catalog) {
@@ -204,16 +226,22 @@ func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
 	return nil
 }
 
+// Once removed under w.mu no new calls can attach. Let the SDK send
+// cancellation notifications before closing the transport.
+func (s *localSession) close() {
+	s.calls.Wait()
+	s.client.Close()
+}
+
 func (w *worker) clear(all bool) {
 	var closing sync.WaitGroup
 	w.mu.Lock()
 	for id, s := range w.sessions {
-		if all || s.ready == nil && s.active == 0 && time.Since(s.last) > 20*time.Minute {
+		if all || s.ready == nil && s.active == 0 && len(s.subscriptions) == 0 && time.Since(s.last) > 20*time.Minute {
 			delete(w.sessions, id)
-			if s.ready != nil {
-				s.cancel()
-			} else {
-				closing.Go(func() { s.client.Close() })
+			s.cancel()
+			if s.ready == nil {
+				closing.Go(s.close)
 			}
 		}
 	}
@@ -251,6 +279,9 @@ func (w *worker) run(ctx context.Context) {
 				case <-w.dirty:
 				case <-tick.C:
 					w.clear(false)
+					if p := w.agent.link.Load(); p != nil {
+						w.checkSubscriptions(p)
+					}
 				}
 			}
 			tick.Stop()
@@ -281,7 +312,7 @@ func (w *worker) run(ctx context.Context) {
 }
 
 // A pending entry reserves capacity while allowing unrelated sessions to proceed.
-func (w *worker) acquire(ctx, cycle context.Context, id string) (*mcp.ClientSession, func(), error) {
+func (w *worker) acquire(ctx, cycle context.Context, id string) (*localSession, func(), error) {
 	for {
 		w.mu.Lock()
 		if w.cycle != cycle || ctx.Err() != nil || cycle.Err() != nil {
@@ -325,6 +356,9 @@ func (w *worker) acquire(ctx, cycle context.Context, id string) (*mcp.ClientSess
 				return nil, nil, errors.New("upstream unavailable")
 			}
 			s.client = cs
+			s.life, s.cancel = context.WithCancel(context.Background())
+			s.subscriptions = make(map[string]bool)
+			s.subGate = make(chan struct{}, 1)
 			go func() {
 				cs.Wait()
 				w.mu.Lock()
@@ -335,8 +369,9 @@ func (w *worker) acquire(ctx, cycle context.Context, id string) (*mcp.ClientSess
 			}()
 		}
 		s.active++
+		s.calls.Add(1)
 		w.mu.Unlock()
-		return s.client, func() { w.mu.Lock(); s.active--; s.last = time.Now(); w.mu.Unlock() }, nil
+		return s, func() { defer s.calls.Done(); w.mu.Lock(); s.active--; s.last = time.Now(); w.mu.Unlock() }, nil
 	}
 }
 
@@ -368,10 +403,9 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 		s := w.sessions[f.Session]
 		delete(w.sessions, f.Session)
 		if s != nil {
-			if s.ready != nil {
-				s.cancel()
-			} else {
-				go s.client.Close()
+			s.cancel()
+			if s.ready == nil {
+				go s.close()
 			}
 		}
 		w.mu.Unlock()
@@ -393,11 +427,34 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	cs, release, e := w.acquire(ctx, cycle, f.Session)
+	session, release, e := w.acquire(ctx, cycle, f.Session)
 	if e != nil {
 		return nil, e
 	}
 	defer release()
+	// The discovery cycle governs admission only. After admission, cancellation
+	// comes from the caller, the request timeout or explicit session teardown.
+	if !stop() {
+		return nil, context.Canceled
+	}
+	end := context.AfterFunc(session.life, cancel)
+	defer end()
+	if session.life.Err() != nil {
+		return nil, context.Canceled
+	}
+	cs := session.client
+	if w.cfg.URL != "" {
+		trace := &cancelTrace{ctx, make(chan struct{}, 1)}
+		ctx = context.WithValue(ctx, cancelTraceKey{}, trace)
+		defer func() {
+			if session.life.Err() != nil && ctx.Err() != nil {
+				select {
+				case <-trace.sent:
+				case <-time.After(time.Second):
+				}
+			}
+		}()
+	}
 	switch f.Method {
 	case "tools/call":
 		return invoke(ctx, f.Data, cs.CallTool)
@@ -405,18 +462,60 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 		return invoke(ctx, f.Data, cs.GetPrompt)
 	case "resources/read":
 		return invoke(ctx, f.Data, cs.ReadResource)
-	case "resources/subscribe":
-		var p mcp.SubscribeParams
-		if json.Unmarshal(f.Data, &p) == nil {
-			return nil, cs.Subscribe(ctx, &p)
+	case "resources/subscribe", "resources/unsubscribe":
+		// Serialize subscription changes per session, without holding the worker lock over I/O.
+		select {
+		case session.subGate <- struct{}{}:
+			defer func() { <-session.subGate }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
-	case "resources/unsubscribe":
-		var p mcp.UnsubscribeParams
-		if json.Unmarshal(f.Data, &p) == nil {
-			return nil, cs.Unsubscribe(ctx, &p)
+		var uri string
+		if f.Method == "resources/subscribe" {
+			var p mcp.SubscribeParams
+			if err := json.Unmarshal(f.Data, &p); err != nil {
+				return nil, err
+			}
+			uri = p.URI
+			e = cs.Subscribe(ctx, &p)
+		} else {
+			var p mcp.UnsubscribeParams
+			if err := json.Unmarshal(f.Data, &p); err != nil {
+				return nil, err
+			}
+			uri = p.URI
+			e = cs.Unsubscribe(ctx, &p)
 		}
+		if e == nil {
+			w.mu.Lock()
+			if f.Method == "resources/subscribe" {
+				session.subscriptions[uri] = true
+			} else {
+				delete(session.subscriptions, uri)
+			}
+			w.mu.Unlock()
+		}
+		return nil, e
 	}
 	return nil, errors.New("unsupported method")
+}
+
+// A release may have been lost while disconnected. Only the Relay knows
+// which downstream bindings survived; check them again after reconnect.
+func (w *worker) checkSubscriptions(p *Peer) {
+	w.mu.Lock()
+	var ids []string
+	for id, s := range w.sessions {
+		if len(s.subscriptions) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	w.mu.Unlock()
+	for _, id := range ids {
+		if p.send(Frame{Kind: "check-session", Service: w.name, Session: id}) != nil {
+			return
+		}
+	}
 }
 
 func runAgent(ctx context.Context, c Config) {
@@ -442,6 +541,11 @@ func runAgent(ctx context.Context, c Config) {
 			for _, w := range a.services {
 				w.replay()
 			}
+			go func() {
+				for _, w := range a.services {
+					w.checkSubscriptions(p)
+				}
+			}()
 			p.run(a.handle)
 			a.link.Store(nil)
 		} else if resp != nil {

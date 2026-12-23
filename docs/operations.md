@@ -29,9 +29,9 @@ Agent 确认命令入队后管理接口返回成功，实际执行结果请查�
 
 ## Sessions and recovery · 会话与恢复
 
-An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay expires idle sessions after 15 minutes. Workers reclaim abandoned sessions after 20 minutes. Stateless clients cannot expect persistent state across requests.
+An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay expires idle sessions after 15 minutes. Workers reclaim idle sessions after 20 minutes unless they still have active subscriptions. On reconnect and during periodic cleanup, the Agent checks these bindings with the Relay to clear orphaned subscriptions. A failed discovery refresh blocks new work and cancels queued calls, while admitted calls keep their own deadlines. Explicit stops and restarts also cancel running calls. Remote cancellation is best effort. Stateless clients cannot expect persistent state across requests.
 
-Agent 的发现连接独立于业务会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。目录通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
+Agent 的发现连接独立于业务会话。发现异常会拒绝新请求并取消排队，不中断已执行的调用。主动停止或重启时也会尝试取消执行中的调用。仍有订阅的会话不受 Agent 的 20 分钟空闲回收限制，重连及定期清理时会向 Relay 核对绑定并释放失效会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。目录通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
 
 ## Troubleshooting · 排查问题
 
