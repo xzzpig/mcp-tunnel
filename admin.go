@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,7 +128,7 @@ func (r *Relay) dashboard() map[string]any {
 	for n := range r.cfg.Agents {
 		agents[n] = map[string]any{"online": false}
 		if d := r.devices[n]; d != nil {
-			agents[n] = map[string]any{"online": true, "since": d.since, "services": d.catalogs}
+			agents[n] = map[string]any{"online": true, "since": d.since, "services": maps.Clone(d.catalogs)}
 		}
 	}
 	for n, c := range r.cfg.Clients {
@@ -135,7 +137,7 @@ func (r *Relay) dashboard() map[string]any {
 	for n, g := range r.cfg.Groups {
 		groups[n] = map[string]any{"allow": g}
 	}
-	return map[string]any{"users": r.cfg.OIDC.Users, "aliases": r.cfg.Aliases, "agents": agents, "clients": clients, "groups": groups, "calls": r.calls.Load(), "failed": r.failed.Load(), "inflight": r.inflight.Load(), "logs": r.audit}
+	return map[string]any{"users": r.cfg.OIDC.Users, "aliases": r.cfg.Aliases, "agents": agents, "clients": clients, "groups": groups, "calls": r.calls.Load(), "failed": r.failed.Load(), "inflight": r.inflight.Load(), "logs": slices.Clone(r.audit)}
 }
 
 func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
@@ -146,7 +148,6 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if q.URL.Path == "/metrics" {
-		defer r.mu.Unlock()
 		online, tools := 0, 0
 		for _, d := range r.devices {
 			for _, c := range d.catalogs {
@@ -156,14 +157,16 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 				}
 			}
 		}
-		fmt.Fprintf(w, "tunnel_tools %d\ntunnel_duration_seconds_sum %f\ntunnel_agents %d\ntunnel_services %d\ntunnel_connections_total %d\ntunnel_calls_total %d\ntunnel_failures_total %d\ntunnel_inflight %d\n", tools, float64(r.elapsed.Load())/1e9, len(r.devices), online, r.joins.Load(), r.calls.Load(), r.failed.Load(), r.inflight.Load())
+		count := len(r.devices)
+		r.mu.Unlock()
+		fmt.Fprintf(w, "tunnel_tools %d\ntunnel_duration_seconds_sum %f\ntunnel_agents %d\ntunnel_services %d\ntunnel_connections_total %d\ntunnel_calls_total %d\ntunnel_failures_total %d\ntunnel_inflight %d\n", tools, float64(r.elapsed.Load())/1e9, count, online, r.joins.Load(), r.calls.Load(), r.failed.Load(), r.inflight.Load())
 		return
 	}
 	if q.Method == "GET" {
-		defer r.mu.Unlock()
 		data := r.dashboard()
 		switch q.URL.Path {
 		case "/api":
+			r.mu.Unlock()
 			reply(w, data)
 		case "/api/servers", "/api/tools":
 			items := map[string]any{}
@@ -176,9 +179,11 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 					}
 				}
 			}
+			r.mu.Unlock()
 			reply(w, items)
 
 		default:
+			r.mu.Unlock()
 			k := strings.TrimPrefix(q.URL.Path, "/api/")
 			if n, ok := strings.CutPrefix(k, "agents/"); ok {
 				if a, ok := data["agents"].(map[string]any)[n]; ok {
@@ -213,17 +218,20 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
+
 	if !equal(r.cfg.Admin, bearer(q)) {
+		r.mu.Unlock()
 		w.WriteHeader(401)
 		return
 	}
 	d := r.devices[agent]
 	if d == nil {
+		r.mu.Unlock()
 		http.Error(w, "offline", 400)
 		return
 	}
 	if service != "" && d.catalogs[service] == nil {
+		r.mu.Unlock()
 		http.Error(w, "unknown service", 400)
 		return
 	}
@@ -232,6 +240,7 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 			go d.link.send(Frame{Kind: "control", Method: op, Service: n})
 		}
 	}
+	r.mu.Unlock()
 	reply(w, true)
 }
 
@@ -245,12 +254,12 @@ func (r *Relay) handler() http.Handler {
 		m.HandleFunc(path, r.api)
 	}
 	for _, path := range []string{"GET /healthz", "GET /readyz"} {
-		m.HandleFunc(path, func(w http.ResponseWriter, q *http.Request) { reply(w, true) })
+		m.HandleFunc(path, func(w http.ResponseWriter, q *http.Request) { r.mu.Unlock(); reply(w, true) })
 	}
 	m.HandleFunc("GET /.well-known/oauth-protected-resource", func(w http.ResponseWriter, q *http.Request) {
 		r.mu.Lock()
-		defer r.mu.Unlock()
 		o := r.cfg.OIDC
+		r.mu.Unlock()
 		if o.Issuer == "" {
 			w.WriteHeader(404)
 			return

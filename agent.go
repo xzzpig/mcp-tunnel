@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,17 +42,44 @@ type worker struct {
 	dirty          chan struct{}
 	control        chan string
 	info           atomic.Pointer[Catalog]
+	publishMu      sync.Mutex
+	cycle          context.Context
+	cancelCycle    context.CancelFunc
 	mu             sync.Mutex
 	sessions       map[string]*localSession
 }
 type localSession struct {
+	ready  chan struct{}
+	cancel context.CancelFunc
 	client *mcp.ClientSession
 	last   time.Time
 	active int
 }
 
 func (w *worker) publish(cat *Catalog) {
+	w.publishMu.Lock()
+	defer w.publishMu.Unlock()
+	w.mu.Lock()
+	if cat.Status == "online" && w.cycle == nil {
+		w.cycle, w.cancelCycle = context.WithCancel(context.Background())
+	} else if cat.Status != "online" && w.cycle != nil {
+		w.cancelCycle()
+		w.cycle = nil
+	}
 	w.info.Store(cat)
+	w.mu.Unlock()
+	w.sendSnapshot()
+}
+
+// The reconnect snapshot and normal publications share the same ordering.
+func (w *worker) replay() {
+	w.publishMu.Lock()
+	defer w.publishMu.Unlock()
+	w.sendSnapshot()
+}
+
+func (w *worker) sendSnapshot() {
+	cat := w.info.Load()
 	if p := w.agent.link.Load(); p != nil {
 		p.send(Frame{Kind: "catalog", Service: w.name, Data: encode(cat)})
 	}
@@ -169,9 +197,13 @@ func (w *worker) clear(all bool) {
 	var closing sync.WaitGroup
 	w.mu.Lock()
 	for id, s := range w.sessions {
-		if all || s.active == 0 && time.Since(s.last) > 20*time.Minute {
+		if all || s.ready == nil && s.active == 0 && time.Since(s.last) > 20*time.Minute {
 			delete(w.sessions, id)
-			closing.Go(func() { s.client.Close() })
+			if s.ready != nil {
+				s.cancel()
+			} else {
+				closing.Go(func() { s.client.Close() })
+			}
 		}
 	}
 	w.mu.Unlock()
@@ -237,36 +269,71 @@ func (w *worker) run(ctx context.Context) {
 	}
 }
 
-func (w *worker) acquire(ctx context.Context, id string) (*mcp.ClientSession, func(), error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	s := w.sessions[id]
-	if s == nil {
-		if len(w.sessions) >= 64 {
-			return nil, nil, errors.New("session capacity reached")
-		}
-		cs, e := w.connect(ctx, id)
-		if e != nil {
-			return nil, nil, errors.New("upstream unavailable")
-		}
-		s = &localSession{client: cs}
-		w.sessions[id] = s
-		go func() {
-			cs.Wait()
-			w.mu.Lock()
-			if w.sessions[id] == s {
-				delete(w.sessions, id)
-			}
+// A pending entry reserves capacity while allowing unrelated sessions to proceed.
+func (w *worker) acquire(ctx, cycle context.Context, id string) (*mcp.ClientSession, func(), error) {
+	for {
+		w.mu.Lock()
+		if w.cycle != cycle || ctx.Err() != nil || cycle.Err() != nil {
 			w.mu.Unlock()
-		}()
+			return nil, nil, context.Canceled
+		}
+		s := w.sessions[id]
+		if s != nil && s.ready != nil {
+			ready := s.ready
+			w.mu.Unlock()
+			select {
+			case <-ready:
+				continue
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+		if s == nil {
+			if len(w.sessions) >= 64 {
+				w.mu.Unlock()
+				return nil, nil, errors.New("session capacity reached")
+			}
+			init, cancel := context.WithCancel(ctx)
+			s = &localSession{ready: make(chan struct{}), cancel: cancel}
+			w.sessions[id] = s
+			w.mu.Unlock()
+			cs, err := w.connect(init, id)
+			w.mu.Lock()
+			valid := err == nil && w.sessions[id] == s && w.cycle == cycle && init.Err() == nil
+			cancel()
+			close(s.ready)
+			s.ready = nil
+			if !valid {
+				if w.sessions[id] == s {
+					delete(w.sessions, id)
+				}
+				w.mu.Unlock()
+				if cs != nil {
+					cs.Close()
+				}
+				return nil, nil, errors.New("upstream unavailable")
+			}
+			s.client = cs
+			go func() {
+				cs.Wait()
+				w.mu.Lock()
+				if w.sessions[id] == s {
+					delete(w.sessions, id)
+				}
+				w.mu.Unlock()
+			}()
+		}
+		s.active++
+		w.mu.Unlock()
+		return s.client, func() { w.mu.Lock(); s.active--; s.last = time.Now(); w.mu.Unlock() }, nil
 	}
-	s.active++
-	return s.client, func() { w.mu.Lock(); s.active--; s.last = time.Now(); w.mu.Unlock() }, nil
 }
 
 func invoke[P, R any](ctx context.Context, data json.RawMessage, fn func(context.Context, *P) (*R, error)) (any, error) {
 	var p P
-	if err := json.Unmarshal(data, &p); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&p); err != nil {
 		return nil, err
 	}
 	return fn(ctx, &p)
@@ -285,29 +352,36 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 		return nil, nil
 	}
 	if f.Kind == "release" {
-		go func() {
-			w.mu.Lock()
-			s := w.sessions[f.Session]
-			delete(w.sessions, f.Session)
-			w.mu.Unlock()
-			if s != nil {
-				s.client.Close()
+		w.mu.Lock()
+		s := w.sessions[f.Session]
+		delete(w.sessions, f.Session)
+		if s != nil {
+			if s.ready != nil {
+				s.cancel()
+			} else {
+				go s.client.Close()
 			}
-		}()
+		}
+		w.mu.Unlock()
 		return nil, nil
 	}
-	if f.Kind != "call" || w.info.Load().Status != "online" {
+	w.mu.Lock()
+	cycle := w.cycle
+	w.mu.Unlock()
+	if f.Kind != "call" || cycle == nil {
 		return nil, errors.New("service unavailable")
 	}
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
 	defer cancel()
+	stop := context.AfterFunc(cycle, cancel)
+	defer stop()
 	select {
 	case w.slots <- struct{}{}:
 		defer func() { <-w.slots }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	cs, release, e := w.acquire(ctx, f.Session)
+	cs, release, e := w.acquire(ctx, cycle, f.Session)
 	if e != nil {
 		return nil, e
 	}
@@ -353,8 +427,8 @@ func runAgent(ctx context.Context, c Config) {
 			a.link.Store(p)
 			delay = time.Second
 			slog.Info("connected", "device", c.Name)
-			for n, w := range a.services {
-				p.send(Frame{Kind: "catalog", Service: n, Data: encode(w.info.Load())})
+			for _, w := range a.services {
+				w.replay()
 			}
 			p.run(a.handle)
 			a.link.Store(nil)

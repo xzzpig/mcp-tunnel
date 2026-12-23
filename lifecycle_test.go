@@ -1,0 +1,174 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type slowWriter struct {
+	*httptest.ResponseRecorder
+	entered, resume chan struct{}
+}
+
+func (w slowWriter) Write(b []byte) (int, error) {
+	close(w.entered)
+	<-w.resume
+	return w.ResponseRecorder.Write(b)
+}
+
+func TestSlowAdminReader(t *testing.T) {
+	f := setup(t)
+	for _, path := range []string{"/api", "/api/tools", "/metrics"} {
+		w := slowWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+f.admin)
+		done := make(chan struct{})
+		go func() { defer close(done); f.r.api(w, req) }()
+		<-w.entered
+		free := f.r.mu.TryLock()
+		if free {
+			f.r.mu.Unlock()
+		}
+		close(w.resume)
+		<-done
+		if !free {
+			t.Errorf("%s blocked Relay", path)
+		}
+	}
+}
+
+func TestExactArguments(t *testing.T) {
+	server := demoServer()
+	server.AddTool(&mcp.Tool{Name: "echo", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, q *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(q.Params.Arguments)}}}, nil
+	})
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(up.Close)
+	f := setup(t)
+	f.start(t, Service{URL: up.URL, Timeout: 4 * time.Second, Concurrency: 2})
+	const args = `{"ids":[9007199254740993,18446744073709551615]}`
+	result, err := f.client(t, "/home/demo").CallTool(t.Context(), &mcp.CallToolParams{Name: "echo", Arguments: json.RawMessage(args)})
+	must(t, err)
+	if got := result.Content[0].(*mcp.TextContent).Text; got != args {
+		t.Fatal(got)
+	}
+}
+
+func onlineWorker() *worker {
+	a := &Agent{services: map[string]*worker{}}
+	w := &worker{agent: a, name: "demo", sessions: map[string]*localSession{}, slots: make(chan struct{}, 1), cfg: Service{Timeout: time.Minute}}
+	a.services[w.name] = w
+	w.publish(&Catalog{Status: "online"})
+	return w
+}
+
+func TestStopCancelsQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := onlineWorker()
+		w.slots <- struct{}{}
+		done := make(chan error, 1)
+		go func() { _, err := w.agent.handle(t.Context(), Frame{Kind: "call", Service: w.name}); done <- err }()
+		synctest.Wait()
+		w.publish(&Catalog{Status: "stopped"})
+		w.publish(&Catalog{Status: "online"})
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("old call survived restart")
+			}
+		default:
+			t.Fatal("queue not canceled")
+		}
+	})
+}
+
+func TestPendingSessionIsolation(t *testing.T) {
+	entered, finish := make(chan struct{}), make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-finish; w.WriteHeader(500) }))
+	defer up.Close()
+	defer close(finish)
+	w := onlineWorker()
+	w.cfg.URL = up.URL
+	cycle := w.cycle
+	w.sessions["existing"] = &localSession{}
+	done := make(chan error, 1)
+	go func() { _, _, err := w.acquire(cycle, cycle, "slow"); done <- err }()
+	<-entered
+	if !w.mu.TryLock() {
+		t.Fatal("session lock held during connect")
+	}
+	w.mu.Unlock()
+	_, release, err := w.acquire(t.Context(), cycle, "existing")
+	must(t, err)
+	release()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, _, err := w.acquire(ctx, cycle, "slow"); err == nil {
+		t.Fatal("waiter ignored timeout")
+	}
+	w.publish(&Catalog{Status: "stopped"})
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("pending dial did not stop")
+	}
+}
+
+func TestReconnectPublicationOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	states := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(rw, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		for {
+			var f Frame
+			if wsjson.Read(ctx, conn, &f) != nil {
+				return
+			}
+			var c Catalog
+			if json.Unmarshal(f.Data, &c) != nil {
+				return
+			}
+			states <- c.Status
+		}
+	}))
+	defer srv.Close()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	must(t, err)
+	defer conn.CloseNow()
+	w := onlineWorker()
+	w.agent.link.Store(peer(ctx, conn))
+	for range 50 {
+		w.publish(&Catalog{Status: "connecting"})
+		done := make(chan struct{})
+		go func() { w.replay(); close(done) }()
+		w.publish(&Catalog{Status: "online"})
+		<-done
+		var last string
+		for range 3 {
+			select {
+			case last = <-states:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		if last != "online" {
+			t.Fatal(last)
+		}
+	}
+}
