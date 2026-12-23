@@ -1,0 +1,91 @@
+"""Exercise the local generator and per-service retries with Chromium and Playwright."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+
+
+def check_generator(page, binary, directory):
+    messages = []
+
+    def dismiss(dialog):
+        messages.append(dialog.message)
+        dialog.dismiss()
+
+    page.on("dialog", dismiss)
+    page.click("#generate")
+    for suffix in ("?", "#", "?a=1", "#part"):
+        page.fill("#relayURL", "https://gateway.example.org" + suffix)
+        page.click("#draft button")
+        assert messages.pop() == "网关地址不能包含查询参数或片段"
+        assert page.locator("#files").is_hidden()
+    page.remove_listener("dialog", dismiss)
+    for suffix in ("", "/a%3Fb", "/a%23b"):
+        url = "https://gateway.example.org" + suffix
+        page.fill("#relayURL", url)
+        page.click("#draft button")
+        fields = page.locator("#files textarea")
+        assert fields.count() == 2
+        for i, role in enumerate(("relay", "agent")):
+            config = directory / (role + ".yaml")
+            contents = fields.nth(i).input_value()
+            if role == "agent":
+                assert json.dumps(url) in contents
+            config.write_text(contents, encoding="utf-8")
+            subprocess.run([binary, "validate", "-mode", role, "-config", config], check=True)
+    page.click("#close")
+
+
+def check_control(page):
+    calls = []
+
+    def respond(route):
+        path = route.request.url.split("/api", 1)[1]
+        if not path:
+            route.fulfill(json={"agents": {"home": {"online": True}}, "calls": 0,
+                                "inflight": 0, "failed": 0})
+            return
+        calls.append(path)
+        if path == "/agents/home/restart":
+            states = {"a": "accepted", "b": "rejected", "c": "unknown", "d": "not_sent"}
+            route.fulfill(status=502, json={"success": False, "action": "restart",
+                          "results": {k: {"status": v} for k, v in states.items()}})
+        else:
+            route.fulfill(json={"success": True, "action": "restart",
+                                "results": {"b": {"status": "accepted"}}})
+
+    page.route("**/api**", respond)
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.fill("#key", "local-test")
+    page.click("#login button")
+    page.get_by_text("重启全部", exact=True).click()
+    rows = page.locator("#commands .item")
+    rows.nth(3).wait_for()
+    for i, status in enumerate(("已入队", "已拒绝", "结果未知", "未发送")):
+        assert status in rows.nth(i).inner_text()
+        assert rows.nth(i).locator("button").count() == int(i in (1, 3))
+    rows.nth(1).locator("button").click()
+    page.locator("#commands .item", has_text="home/b").get_by_text("已入队").wait_for()
+    assert calls == ["/agents/home/restart", "/agents/home/servers/b/restart"]
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1]).resolve()
+    html = (Path(__file__).resolve().parents[1] / "admin.html").read_text(encoding="utf-8")
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.route("**/*", lambda route: route.abort())
+        page.route("http://127.0.0.1/", lambda route: route.fulfill(content_type="text/html", body=html))
+        page.goto("http://127.0.0.1/")
+        check_generator(page, binary, Path(tmp))
+        check_control(page)
+        browser.close()
+        print("Console tests passed")

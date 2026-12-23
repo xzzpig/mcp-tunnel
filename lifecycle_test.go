@@ -175,8 +175,12 @@ func TestReconnectPublicationOrder(t *testing.T) {
 
 func TestHealthProbes(t *testing.T) {
 	f := setup(t)
+	// Probes must remain available during configuration swaps.
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	client := &http.Client{Timeout: 2 * time.Second}
 	for _, path := range []string{"/readyz", "/healthz", "/readyz"} {
-		resp, err := http.Get(f.url + path)
+		resp, err := client.Get(f.url + path)
 		must(t, err)
 		var ok bool
 		err = json.NewDecoder(resp.Body).Decode(&ok)

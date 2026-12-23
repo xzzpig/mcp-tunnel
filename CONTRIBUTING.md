@@ -13,3 +13,14 @@ go build -o mcp-tunnel .
 Add regression tests for changed behavior. Keep configuration examples, the editor schema and both READMEs in sync. Never commit generated credentials or local state. See [security reporting](SECURITY.md) for sensitive reports.
 
 请基于 `dev` 开发并向该分支提交 PR。行为变更应有测试覆盖，配置变更请同步中英文文档、示例与 Schema。
+
+### Console tests / 管理台测试
+
+After building, run these commands in a Python virtual environment with Chromium or Google Chrome installed. Set `CHROME_BIN` if the browser is outside your PATH. The test uses a local mock for batch actions and the compiled CLI to validate generated files.
+
+构建后，在安装了 Chromium 或 Google Chrome 的环境中用 Python 虚拟环境运行以下命令。浏览器不在 PATH 时可设置 `CHROME_BIN`。测试在本地模拟批量操作，并使用编译出的 CLI 校验生成的配置。
+
+```sh
+python -m pip install playwright==1.56.0
+python scripts/test_console.py ./mcp-tunnel
+```

@@ -67,7 +67,7 @@ func testSubscriptions(t *testing.T, version string) {
 	f := serveUpstream(t, s)
 	uri := "gateway://home/demo/demo://news"
 	events := make(chan int, 8)
-	changed := make(chan struct{}, 8)
+	changed := make(chan int, 16)
 	var first *mcp.ClientSession
 	for i := range 2 {
 		c := mcp.NewClient(app, &mcp.ClientOptions{
@@ -78,7 +78,7 @@ func testSubscriptions(t *testing.T, version string) {
 				}
 				events <- i
 			},
-			ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) { changed <- struct{}{} },
+			ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) { changed <- i },
 		})
 		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: version})
 		must(t, err)
@@ -114,16 +114,33 @@ func testSubscriptions(t *testing.T, version string) {
 	for len(changed) > 0 {
 		<-changed
 	}
-	s.AddResourceTemplate(&mcp.ResourceTemplate{Name: "doc", URITemplate: "demo://doc/{id}"}, nil)
-	select {
-	case <-changed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("template-only change not announced")
-	}
-	list, err := first.ListResourceTemplates(ctx, nil)
-	must(t, err)
-	if len(list.ResourceTemplates) != 1 || list.ResourceTemplates[0].URITemplate != "gateway://home/demo/demo://doc/{id}" {
-		t.Fatal(list)
+	const tmpl = "demo://doc/{id}"
+	for _, name := range []string{"doc", "renamed", ""} {
+		if name == "" {
+			s.RemoveResourceTemplates(tmpl)
+		} else {
+			s.AddResourceTemplate(&mcp.ResourceTemplate{Name: name, URITemplate: tmpl}, nil)
+		}
+		pending := map[int]bool{0: true, 1: true}
+		deadline := time.After(3 * time.Second)
+		for len(pending) > 0 {
+			select {
+			case subscriber := <-changed:
+				delete(pending, subscriber)
+			case <-deadline:
+				t.Fatalf("template %q: missing notifications %v", name, pending)
+			}
+		}
+		list, err := first.ListResourceTemplates(ctx, nil)
+		must(t, err)
+		templates := list.ResourceTemplates
+		if name == "" {
+			if len(templates) != 0 {
+				t.Fatal("template still listed after removal")
+			}
+		} else if len(templates) != 1 || templates[0].Name != name || templates[0].URITemplate != "gateway://home/demo/"+tmpl {
+			t.Fatalf("unexpected template list for %q: %s", name, encode(list))
+		}
 	}
 }
 

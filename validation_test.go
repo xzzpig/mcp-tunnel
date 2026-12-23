@@ -13,7 +13,7 @@ import (
 )
 
 func TestBaseURLs(t *testing.T) {
-	for _, raw := range []string{"https://example.org/path", "http://localhost:3000", "https://example.org/a%3Fb"} {
+	for _, raw := range []string{"https://example.org/path", "http://localhost:3000", "https://example.org/a%3Fb", "https://example.org/a%23b"} {
 		if !endpoint(raw) {
 			t.Fatal(raw)
 		}

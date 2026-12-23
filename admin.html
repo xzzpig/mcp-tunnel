@@ -218,8 +218,10 @@ $('draft').onsubmit=e=>{
  if(d==='groups'||!s||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(exposed)||![d,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))return alert('请检查设备、服务和客户端名称')
  if(!tools.every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))return alert('请检查工具名称')
  const includeOrCommand=mode==='stdio'||mode==='include'
- const base=new URL(relay)
- if(base.username||base.password||base.search||base.hash||!(base.protocol==='https:'||base.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(base.hostname))||(!includeOrCommand&&!/^https?:\/\//.test(url)))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
+ if(/[?#]/.test(relay))return alert('网关地址不能包含查询参数或片段')
+ let base
+ try{base=new URL(relay)}catch{return alert('请检查网关地址')}
+ if(base.username||base.password||!(base.protocol==='https:'||base.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(base.hostname))||(!includeOrCommand&&!/^https?:\/\//.test(url)))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
  const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
  const deviceKey=key(),q=JSON.stringify
  let settings
