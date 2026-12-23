@@ -1,3 +1,2 @@
 listen: 0.0.0.0:3000
 admin: ${ADMIN_KEY}
-state: /data/gateway.state.json

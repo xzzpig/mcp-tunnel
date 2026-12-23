@@ -34,7 +34,7 @@ go build -o mcp-tunnel .
 
 ## Docker 开发镜像
 
-每次推送到 `dev` 并通过 CI 检查后，GitHub Actions 会更新 Linux amd64 和 arm64 镜像。测试前请重新拉取。启动 Relay 时请提供至少 32 个字符的 `ADMIN_KEY` 并持久化 `/data`，详见[部署说明](docs/operations.md)。
+每次推送到 `dev` 并通过 CI 检查后，GitHub Actions 会更新 Linux amd64 和 arm64 镜像。测试前请重新拉取。Relay 可在只读根文件系统上运行。请先阅读[迁移说明](docs/upgrade.md)，旧状态文件需要手动迁移。
 
 ```sh
 docker pull ghcr.io/xzzpig/mcp-tunnel:dev
@@ -70,20 +70,20 @@ docker pull ghcr.io/xzzpig/mcp-tunnel:dev
 
 规则格式为 `设备/服务/原始工具名`，每一段可使用 `*`。最后一段的 `*` 只匹配工具。若需开放服务的全部资源或提示词，分别授权 `home/demo/@resources` 或 `home/demo/@prompts`。别名只改变对外名称。[示例 Relay](examples/relay.yaml) 把 `hello` 改名为 `greet`，自动生成的演示配置保留 `hello`。
 
-## 配对内网设备
+## 接入内网设备
 
-在 HTTPS 入口后部署单副本 Relay，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。管理台、管理 API 和指标仅对私网开放。在「设备与服务 → 配对设备」生成配对码，在内网设备上使用相同的设备名执行以下命令，五分钟内输入一次性配对码。
+单副本 Relay 放在 HTTPS 入口后，透传 Authorization 头和 `/ws/` 的 WebSocket 升级请求。管理台、管理 API 和指标仅对私网开放。
 
-```sh
-./mcp-tunnel pair -name office -relay https://mcp.example.com -config office.local.yaml
-```
-
-配对命令写入 YAML 兼容的 JSON，不会覆盖已有文件。参考 [Agent 示例](examples/agent.yaml)填写 `servers`，再校验并启动。在「客户端与权限」签发客户端密钥，只授权需要的工具。
+1. 在管理台点击「本地生成配置」，输入网关地址、设备、内网 HTTP MCP 地址和工具名。浏览器在本地生成两份可编辑的 YAML，含三把新密钥。请安全保存下载文件，已有配置请手动合并。
+2. 把 `relay.yaml` 以只读方式挂载给 Relay，将 `agent.yaml` 交给内网设备。也可用 `mcp-tunnel key` 分别生成密钥，参考 [Relay](examples/relay.yaml) 与 [Agent](examples/agent.yaml) 示例配置。两端设备名和设备密钥必须一致，MCP 客户端仅使用自己的 token。
+3. 在内网设备上执行以下命令。
 
 ```sh
-./mcp-tunnel validate -mode agent -config office.local.yaml
-./mcp-tunnel agent -config office.local.yaml
+./mcp-tunnel validate -mode agent -config agent.yaml
+./mcp-tunnel agent -config agent.yaml
 ```
+
+设备、客户端、权限和分组统一在文件中管理。两端每 3 秒检查配置，加载失败保留旧值。管理台支持查看状态、启停服务和手动重载。详见[部署与热重载](docs/operations.md)。
 
 ## 部署与开发
 

@@ -1,6 +1,6 @@
 # Security
 
-Keep the management console, API and metrics private. Use TLS outside loopback. Protect each Agent configuration as a credential and keep the Relay state directory writable only by its service account. See [operations](docs/operations.md).
+Keep the management console, API and metrics private. Use TLS outside loopback. Protect each Agent configuration as a credential and mount the Relay configuration read-only. See [operations](docs/operations.md).
 
 If private reporting is enabled, use the repository’s [Security tab](https://github.com/xzzpig/mcp-tunnel/security). Otherwise, ask the maintainer for a private channel without posting sensitive details. Include the affected revision, platform and observed impact. Remove credentials and personal data from reports.
 

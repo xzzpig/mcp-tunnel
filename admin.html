@@ -6,6 +6,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#172d3b;font:14px/1.6 system-ui,sans-serif}header{background:#112c3a;color:#fff;padding:17px 5vw;display:flex;align-items:center;gap:12px}header b{font-size:18px;letter-spacing:.03em}svg{width:33px;color:#61debd}.tag{font:12px monospace;color:#86e2ce}main{max-width:1150px;margin:32px auto;padding:0 22px}h1,h2,p{margin:0 0 14px}h1{font-size:26px}h2{font-size:17px}small,.hint{color:#587180}button,input,textarea{font:inherit;border-radius:7px;border:1px solid #c7d4da;padding:8px 13px;background:white;color:inherit;max-width:100%}button{cursor:pointer;white-space:nowrap;font-weight:550}button:hover{background:#e5f1f0}.primary,nav button.on{background:#006d60;color:white;border-color:#006d60}.push{margin-left:auto}.panel,article,dialog{background:white;padding:21px;border-radius:12px;border:1px solid #dae4ea;margin-bottom:16px}#login{max-width:420px;margin:14vh auto;padding:32px}#login input,#login button,dialog input,textarea{width:100%;margin:6px 0 14px}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}article b{font-size:29px;display:block;font-variant-numeric:tabular-nums}.row,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row h2{margin:0}nav{margin:8px 0 18px}nav button{border-color:transparent;background:none}.pill{color:#087665;background:#def6ed;padding:3px 9px;border-radius:6px}.off{color:#945320;background:#fff0dd}.danger,#error{color:#a43731}.item{border-top:1px solid #e1e9ed;margin-top:15px;padding-top:15px;overflow-wrap:anywhere}.item button{font-size:13px;padding:5px 10px}code,pre{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}pre{background:#f2f6f7;padding:12px}dialog{width:min(470px,92vw);margin:auto;color:inherit}dialog::backdrop{background:#102a3c80}summary{cursor:pointer}#error{margin:12px 0}#stamp{color:#b4c9d6}button:disabled{opacity:.5} [hidden]{display:none!important}
 @media(max-width:650px){#stats{grid-template-columns:1fr 1fr;gap:8px}main{padding:0 12px}article{margin:0;padding:14px}nav{gap:1px}#stamp{display:none}.panel{padding:15px}header{padding:14px}}
+#generate{margin-top:16px}#builder{width:min(720px,95vw)}#builder textarea{font:13px/1.6 monospace;width:100%}#builder label{flex:1;min-width:140px}#builder .row{flex-wrap:wrap}
 </style>
 <header><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3"><path d="M4 30V16a14 14 0 0 1 28 0v14M11 30V16a7 7 0 0 1 14 0v14M18 23v7"/></svg><b>MCP Tunnel</b><span class="tag">1.0.0-rc.1</span><span id="stamp" class="push"></span><button id="logout" hidden style="color:#172d3b">退出</button></header>
 <main>
@@ -17,12 +18,25 @@
 <div id="body" class="panel"></div>
 <div class="row"><small>仅显示最近 200 条调用记录 · 配置文件中的条目请在文件中修改</small><button class="push" id="refresh">刷新</button><button id="reload">重新加载配置</button></div>
 </section>
-</main>
-<dialog id="edit"><form id="change"><h2 id="title"></h2><label>名称<input id="name" required pattern="[A-Za-z0-9][A-Za-z0-9.\-]{0,47}"></label><label id="rules">允许范围，每行一条<textarea id="allow" rows="5" placeholder="home/demo/hello"></textarea><p class="hint">设备/服务/工具。* 匹配工具，@resources 和 @prompts 需单独授权。分组与客户端权限取交集。</p></label><div class="row"><button type="button" class="push" id="cancel">取消</button><button class="primary">确认</button></div></form></dialog>
-<dialog id="result"><h2 id="label"></h2><pre id="secret"></pre><p class="hint">此值只显示一次，请妥善保存。</p><button id="close">完成</button></dialog>
+<button id="generate" class="primary">本地生成配置</button></main>
+<dialog id="builder">
+<div class="row"><h2>新建网关配置</h2><button class="push" id="close">关闭</button></div>
+<p>每次生成都会创建三把新密钥。仅在浏览器中编辑，关闭后清空。下载文件包含明文密钥，请妥善保管。已有部署请按需合并。</p>
+<form id="draft" autocomplete="off">
+<label>公网 Relay 地址<input required type="url" id="relayURL" value="https://mcp.example.com"></label>
+<div class="row">
+<label>设备<input required id="device" value="home"></label>
+<label>服务<input required id="service" value="demo"></label>
+<label>客户端<input required id="client" value="assistant"></label></div>
+<label>内网 MCP 地址<input required type="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
+<label>允许的工具名（逗号分隔）<input required id="tools" value="hello"></label>
+<button class="primary">生成两份 YAML</button>
+</form>
+<div id="files" hidden></div>
+</dialog>
 <script>
 const $=id=>document.getElementById(id)
-let token='',data,tab=0,action=''
+let token='',data,tab=0
 const tabs=['设备与服务','工具目录','客户端与权限','虚拟分组','调用日志']
 function el(parent,tag,text='',cls=''){
  const x=document.createElement(tag)
@@ -53,28 +67,14 @@ async function refresh(){
  render()
  }catch(e){fail(e)}
 }
-function edit(kind,title,name='',rules=[]){
- action=kind
- $('title').textContent=title
- $('name').value=name
- $('name').readOnly=!!name
- $('rules').hidden=kind==='pair'
- $('allow').value=(rules||[]).join('\n')
- $('edit').showModal()
-}
-async function change(action,name,service='',allow=[]){
+function control(parent,label,action,name,service=''){
+ button(parent,label,async()=>{
+ if(!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
  try{
- const result=await api('/api',{action,name,service,allow})
- if(result.code||result.token){
- $('label').textContent=result.code?'设备配对码 · 5 分钟内有效':'客户端 API Key'
- $('secret').textContent=result.code||result.token
- $('result').showModal()
- }
+ await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
  await refresh()
  }catch(e){fail(e)}
-}
-function control(parent,label,action,name,service=''){
- button(parent,label,()=>{if(confirm(label+' '+name+(service?'/'+service:'')+'？'))change(action,name,service)},action.startsWith('remove')?'danger':'')
+ })
 }
 function render(){
  const agents=Object.entries(data.agents),stats=$('stats'),nav=$('nav'),body=$('body')
@@ -89,9 +89,6 @@ function render(){
  tabs.forEach((t,i)=>button(nav,t,()=>{tab=i;render()},i===tab?'on':''))
  const head=el(body,'div','','row')
  el(head,'h2',tabs[tab])
- if(tab===0)button(head,'配对设备',()=>edit('pair','配对新设备'),'primary push')
- if(tab===2)button(head,'签发密钥',()=>edit('issue','签发客户端密钥'),'primary push')
- if(tab===3)button(head,'新建分组',()=>edit('group','新建分组'),'primary push')
  if(tab<2)for(const [name,a] of agents){
  if(tab===0){
  const row=el(body,'div','','item row')
@@ -100,7 +97,7 @@ function render(){
  if(a.online)el(row,'small','连接于 '+new Date(a.since).toLocaleString())
  el(row,'span','','push')
  if(a.online)control(row,'重启全部','restart',name)
- if(!a.fixed)control(row,'撤销','remove-agent',name)
+
  }
  for(const [s,c] of Object.entries(a.services||{})){
  if(tab===0){
@@ -124,12 +121,12 @@ function render(){
  el(row,'strong',tab===2?n:'/mcp/groups/'+n)
  el(row,'code',(c.allow||[]).join(', ')||'无权限')
  el(row,'span','','push')
- if(c.fixed)el(row,'small','配置文件')
- else{
- button(row,'编辑',()=>edit(tab===2?'policy':'group','修改允许范围',n,c.allow))
- if(tab===2)control(row,'轮换','rotate',n)
- control(row,'删除',tab===2?'remove-client':'remove-group',n)
- }}
+ }
+ if(tab===2)for(const [sub,rules] of Object.entries(data.users||{})){
+ const row=el(body,'div','','row item')
+ el(row,'strong','OIDC · '+sub)
+ el(row,'code',(rules||[]).join(', ')||'无权限')
+ }
  if(tab===4)for(const x of [...(data.logs||[])].reverse()){
  const row=el(body,'div','','row item')
  el(row,'span',x.Failed?'失败':'成功',x.Failed?'pill off':'pill')
@@ -142,10 +139,60 @@ function render(){
 $('login').onsubmit=e=>{e.preventDefault();token=$('key').value;refresh()}
 $('logout').onclick=()=>location.reload()
 $('refresh').onclick=refresh
-$('reload').onclick=async()=>{if(confirm('重载配置将断开现有连接，继续吗？'))try{await api('/api/config/reload',{});await refresh()}catch(e){fail(e)}}
-$('cancel').onclick=()=>$('edit').close()
-$('change').onsubmit=e=>{e.preventDefault();$('edit').close();change(action,$('name').value,'',$('allow').value.split('\n').map(s=>s.trim()).filter(Boolean))}
-$('close').onclick=()=>$('result').close()
-$('result').onclose=()=>{$('secret').textContent=''}
+$('reload').onclick=async()=>{if(confirm('重载可能断开密钥或权限有变动的连接，继续吗？'))try{await api('/api/config/reload',{});await refresh()}catch(e){fail(e)}}
+const files=$('files')
+$('generate').onclick=()=>$('builder').showModal()
+$('close').onclick=()=>$('builder').close()
+$('builder').onclose=()=>{files.replaceChildren();files.hidden=true;$('draft').reset()}
+function showFile(role,yaml){
+ const bar=el(files,'div','','row')
+ el(bar,'h3',role+'.yaml')
+ const area=el(files,'textarea')
+ area.rows=9
+ area.spellcheck=false
+ area.autocomplete='off'
+ area.value=yaml
+ button(bar,'复制',async()=>{
+ try{await navigator.clipboard.writeText(area.value)}
+ catch{area.select();alert('请使用系统复制快捷键')}
+ },'push')
+ button(bar,'下载',()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([area.value],{type:'application/yaml'}))
+ a.download=role+'.yaml'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ })
+}
+$('draft').onsubmit=e=>{
+ e.preventDefault()
+ const [d,s,c,relay,url]=['device','service','client','relayURL','upstream'].map(id=>$(id).value.trim())
+ const tools=$('tools').value.split(',').map(x=>x.trim())
+ if(d==='groups'||![d,s,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))return alert('请检查设备、服务和客户端名称')
+ if(!tools.every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))return alert('请检查工具名称')
+ const base=new URL(relay)
+ if(base.username||base.password||base.search||base.hash||!(base.protocol==='https:'||base.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(base.hostname))||!/^https?:\/\//.test(url))return alert('请使用 HTTPS 网关和 HTTP(S) 服务地址')
+ const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+ const deviceKey=key(),q=JSON.stringify
+ files.replaceChildren()
+ files.hidden=false
+ showFile('relay',`listen: "0.0.0.0:3000"
+admin: ${q(key())}
+agents:
+  ${q(d)}: ${q(deviceKey)}
+clients:
+  ${q(c)}:
+    token: ${q(key())}
+    allow: ${q(tools.map(t=>[d,s,t].join('/')))}
+`)
+ showFile('agent',`name: ${q(d)}
+relay: ${q(relay)}
+token: ${q(deviceKey)}
+servers:
+  ${q(s)}:
+    url: ${q(url)}
+`)
+ files.scrollIntoView({block:'start'})
+}
 </script>
 </html>

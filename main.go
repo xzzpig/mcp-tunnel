@@ -1,10 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+
 	"errors"
 	"flag"
 	"fmt"
@@ -12,7 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
+
 	"syscall"
 	"time"
 
@@ -36,14 +35,12 @@ func main() {
 
 func run() error {
 	if len(os.Args) < 2 {
-		return errors.New("mcp-tunnel init|relay|agent|validate|pair|demo|key|version")
+		return errors.New("mcp-tunnel init|relay|agent|validate|demo|key|version")
 	}
 	cmd := os.Args[1]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	path := fs.String("config", "mcp-tunnel.yaml", "YAML or JSON file")
 	mode := fs.String("mode", "relay", "role to validate")
-	relay := fs.String("relay", "", "public HTTPS URL")
-	name := fs.String("name", "", "paired device ID")
 	dir := fs.String("dir", "mcp-tunnel.local", "new private demo directory")
 	fs.Parse(os.Args[2:])
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -65,32 +62,6 @@ func run() error {
 			fmt.Println("OK")
 		}
 		return e
-	case "pair":
-		if !endpoint(*relay) || !idRE.MatchString(*name) {
-			return errors.New("specify -relay and -name")
-		}
-		f, e := os.OpenFile(*path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return e
-		}
-		defer f.Close()
-		fmt.Fprint(os.Stderr, "Pairing code: ")
-		code, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		hc := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, e := hc.Post(strings.TrimSuffix(*relay, "/")+"/pair", "application/json", bytes.NewReader(encode(change{Name: *name, Code: strings.TrimSpace(code)})))
-		if e != nil {
-			f.Close()
-			os.Remove(*path)
-			return e
-		}
-		defer resp.Body.Close()
-		var data map[string]string
-		if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&data) != nil || len(data["token"]) < 32 {
-			f.Close()
-			os.Remove(*path)
-			return errors.New("pairing rejected")
-		}
-		return json.NewEncoder(f).Encode(map[string]any{"name": *name, "relay": *relay, "token": data["token"], "servers": map[string]any{}})
 	case "agent":
 		c, e := load(*path, "agent")
 		if e != nil {
@@ -129,6 +100,10 @@ func run() error {
 			return e
 		}
 		srv := &http.Server{Addr: r.cfg.Listen, Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		defer signal.Stop(hup)
+		go r.watchConfig(ctx, hup, 3*time.Second)
 		finished := make(chan struct{})
 		go func() {
 			defer close(finished)

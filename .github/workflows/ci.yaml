@@ -22,7 +22,13 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint deploy/chart && helm template mcp-tunnel deploy/chart --set host=mcp.example.com > /dev/null
       - run: ./scripts/build.sh
-      - run: docker build -t mcp-tunnel:ci . && docker run --rm mcp-tunnel:ci version
+      - name: Smoke test the read-only Relay
+        run: |
+          docker build -t mcp-tunnel:ci .
+          docker run --rm --read-only mcp-tunnel:ci version
+          cid=$(docker run -d --read-only -p 127.0.0.1:3000:3000 -e ADMIN_KEY="$(openssl rand -hex 32)" mcp-tunnel:ci)
+          trap 'docker stop "$cid"' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:3000/readyz
       - uses: actions/upload-artifact@v4
         with:
           name: mcp-tunnel-binaries

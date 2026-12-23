@@ -1,5 +1,4 @@
-image: ghcr.io/xzzpig/mcp-tunnel:v1.0.0-rc.1
-secret: mcp-tunnel-admin
-storage: 1Gi
+image: ghcr.io/xzzpig/mcp-tunnel:dev
+secret: mcp-tunnel-config
 host: ""
 tlsSecret: mcp-tunnel-tls

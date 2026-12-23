@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+
 	"fmt"
-	"io"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -157,37 +157,72 @@ func TestGateway(t *testing.T) {
 
 func TestManagement(t *testing.T) {
 	f := setup(t)
-	post := func(path, key string, x change, status int) map[string]string {
-		req, e := http.NewRequest("POST", f.url+path, strings.NewReader(string(encode(x))))
+	post := func(path, key string, status int) {
+		req, e := http.NewRequest("POST", f.url+path, nil)
 		must(t, e)
 		req.Header.Set("Authorization", "Bearer "+key)
 		resp, e := http.DefaultClient.Do(req)
 		must(t, e)
 		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != status {
-			t.Fatalf("%d %s", resp.StatusCode, b)
+			t.Fatalf("%s: %d", path, resp.StatusCode)
 		}
-		var out map[string]string
-		json.Unmarshal(b, &out)
-		return out
 	}
-	x := change{Action: "pair", Name: "new"}
-	post("/api", f.key, x, 401)
-	x.Code = post("/api", f.admin, x, 200)["code"]
-	k := post("/pair", "", x, 200)["token"]
-	post("/pair", "", x, 400)
-	if len(k) != 64 {
-		t.Fatal("bad key")
-	}
-	key := post("/api", f.admin, change{Action: "issue", Name: "temp", Allow: []string{"home/demo/*"}}, 200)["token"]
-	r, e := newRelay(t.Context(), f.r.path)
+	post("/api", f.key, 401)
+	post("/api", f.admin, 404)
+	post("/pair", f.admin, 404)
+	r := f.r
+	orig, e := os.ReadFile(r.path)
 	must(t, e)
-	if r.agentKey("new") != digest(k) || r.state.Clients["temp"].Token != digest(key) {
-		t.Fatal("state not persisted")
+	for _, bad := range []string{"state: old.json", "---\nadmin: another", "listen: :3002"} {
+		must(t, os.WriteFile(r.path, []byte(string(orig)+bad), 0600))
+		post("/api/config/reload", f.admin, 400)
 	}
-	post("/api", f.admin, change{Action: "remove-client", Name: "temp"}, 200)
-	post("/api", f.admin, change{Action: "remove-agent", Name: "new"}, 200)
+	if r.cfg.Admin != digest(f.admin) {
+		t.Fatal("lost previous config")
+	}
+	next := secret()
+	must(t, os.WriteFile(r.path, []byte(strings.Replace(string(orig), f.admin, next, 1)), 0600))
+	post("/api/config/reload", f.admin, 200)
+	post("/api/config/reload", f.admin, 401)
+	post("/api/config/reload", next, 200)
+	files, e := os.ReadDir(filepath.Dir(r.path))
+	must(t, e)
+	if len(files) != 1 {
+		t.Fatal("unexpected state file")
+	}
+}
+
+func TestProjectedConfig(t *testing.T) {
+	f := setup(t)
+	r := f.r
+	path := r.path
+	orig, e := os.ReadFile(path)
+	must(t, e)
+	r.path = path + ".link"
+	if os.Symlink(path, r.path) != nil {
+		t.Skip("symlinks unavailable")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go r.watchConfig(ctx, nil, 20*time.Millisecond)
+	update := func(s string) {
+		must(t, os.WriteFile(path+".new", []byte(s), 0600))
+		must(t, os.Symlink(path+".new", path+".next"))
+		must(t, os.Rename(path+".next", r.path))
+	}
+	f.client(t, "")
+	f.client(t, "/groups/public")
+	update(strings.Replace(string(orig), "public: [home/demo/hello]", "public: [home/demo/other]", 1))
+	waitFor(t, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return len(r.views) == 1 && r.views["key:me\x00/mcp"] != nil
+	})
+	must(t, os.WriteFile(path, []byte(strings.Replace(string(orig), f.key, secret(), 1)), 0600))
+	must(t, os.Symlink(path, path+".next"))
+	must(t, os.Rename(path+".next", r.path))
+	waitFor(t, func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.views) == 0 })
 }
 
 func TestSSEAndControl(t *testing.T) {

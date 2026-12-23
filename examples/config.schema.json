@@ -7,7 +7,6 @@
   "properties": {
     "admin": {"type":"string"},
     "listen": {"type":"string"},
-    "state": {"type":"string"},
     "agents": {"$ref":"#/$defs/strings"},
     "aliases": {"$ref":"#/$defs/strings"},
     "groups": {"$ref":"#/$defs/grants"},

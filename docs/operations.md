@@ -2,13 +2,13 @@
 
 ## Configuration · 配置
 
-Both roles read YAML or JSON with lower-case field names. Unknown fields fail validation. Use `mcp-tunnel key` for each static key (at least 32 characters, unique across roles). The admin key, client keys and agent keys have separate purposes. Store credentials outside version control. Protect the configuration and state directory with OS permissions.
+Both roles read YAML or JSON with lower-case field names. Unknown fields fail validation. Use `mcp-tunnel key` for each static key (at least 32 characters, unique across roles). The admin key, client keys and agent keys have separate purposes. Store credentials outside version control. Protect the configuration files with OS permissions.
 
-两端支持小写字段的 YAML 和 JSON。用 `mcp-tunnel key` 为各角色生成不同的密钥，至少 32 个字符。管理密钥只用于控制台、管理接口与指标。配置和状态文件仅允许服务账号读写，勿提交版本库。
+两端支持小写字段的 YAML 和 JSON。用 `mcp-tunnel key` 为各角色生成不同的密钥，至少 32 个字符。管理密钥只用于控制台、管理接口与指标。服务账号只需读取配置，勿提交版本库。
 
 | Field | Behavior |
 | --- | --- |
-| Relay `listen`, `state` | Default 127.0.0.1:3000 and the configuration filename with .state.json appended. Changes require a process restart. |
+| Relay `listen` | Default 127.0.0.1:3000. Changes require a process restart. |
 | `agents`, `clients`, `groups`, `aliases` | [Static example](../examples/relay.yaml). File entries are read-only in the UI. Names use up to 48 ASCII letters, digits, dots or hyphens, starting with a letter or digit. Device ID `groups` is reserved. |
 | Agent `relay`, `name`, `token` | HTTPS base URL, device ID, device key. Plain HTTP is accepted only for a loopback host. |
 | `servers.*.command`, `dir`, `env` | Executable with arguments as an array, optional working directory and explicit environment. Only a small set of system variables is inherited. Use absolute paths for background services. |
@@ -19,15 +19,17 @@ Both roles read YAML or JSON with lower-case field names. Unknown fields fail va
 
 Use `${VARIABLE}` in credentials, headers, command arguments, service environment, URLs, paths or listener settings. Missing or empty referenced values prevent startup. Validate with `mcp-tunnel validate -mode relay -config relay.yaml` or `-mode agent`. The [editor schema](../examples/config.schema.json) is a convenience. Runtime validation also checks IDs, rules and credentials.
 
-Agent 每三秒检查配置，合法变更会重启本机全部服务并重连，错误配置保留旧值。Relay 使用控制台「重新加载配置」或 POST /api/config/reload。重载成功后设备重连，旧会话和未兑换配对码失效。修改进程环境变量需要重启进程。管理台修改的设备、客户端、分组写入状态文件，凭据只存摘要。备份时同时保留静态配置与状态文件。
+### Reload · 热重载
 
-The Agent polls its file every three seconds and restarts its workers on valid changes. Relay reload is explicit and disconnects devices, invalidates sessions and clears pending codes. Invalid changes retain the current configuration. Restart to change process environment variables. Back up the static config and the state file. The latter stores hashes of issued credentials and the editable policies.
+Both roles reopen the configured path every three seconds. Validate first and replace files atomically. Invalid updates keep the previous configuration. A valid Agent change restarts its workers. Relay also accepts SIGHUP on Unix or authenticated `POST /api/config/reload`. Device key changes disconnect those devices. Client credentials, grants and group changes invalidate affected sessions. Restart for listener or environment changes. The last 200 calls live in memory. Collect stderr externally for durable logs. Only the explicit `init` command creates demo files. Upstream programs can have their own storage needs.
+
+两端每 3 秒重新打开配置路径，建议先校验再原子替换。错误配置保留旧值。Agent 配置变更会重启全部本机服务。Relay 也支持 Unix SIGHUP 和管理台手动重载。设备密钥变动会断开对应设备，客户端密钥、授权或分组变动会使相关会话失效。监听地址或环境变量变更需重启。最近 200 条调用记录保存在内存中，持久日志请从 stderr 外部采集。仅显式运行 `init` 会创建演示文件。上游程序可能自行写入文件。
 
 ## Network and identity · 网络与认证
 
-Expose only /mcp and its subpaths, /ws/ for WebSocket upgrades, /pair for enrollment and /.well-known/ for discovery over HTTPS. Preserve Authorization, Mcp-Session-Id and MCP-Protocol-Version. Disable response buffering for SSE. Use a proxy idle timeout above the 20-second heartbeat. Restrict /, /api and /metrics to your management network. Limit requests at the ingress. Keep one replica and a persistent, writable state directory. WebSocket frames are limited to 64 MiB including JSON and base64 overhead.
+Expose only /mcp and its subpaths, /ws/ for WebSocket upgrades, and /.well-known/ for discovery over HTTPS. Preserve Authorization, Mcp-Session-Id and MCP-Protocol-Version. Disable response buffering for SSE. Use a proxy idle timeout above the 20-second heartbeat. Restrict /, /api and /metrics to your management network. Limit requests at the ingress. Keep one replica. WebSocket frames are limited to 64 MiB including JSON and base64 overhead.
 
-公网仅开放上述 MCP、隧道、配对与发现路径，管理端口走内网。禁止缓存流式响应。配对码绑定设备名，五分钟内可使用一次。设备配置含明文设备密钥，丢失后请撤销旧设备再配对。避免两个 Agent 同时使用同一设备名。修改权限会关闭已有客户端会话，请重新连接。
+公网仅开放上述 MCP、隧道与发现路径，管理端口走内网。禁止缓存流式响应。设备密钥丢失时请在两端更换。避免两个 Agent 同时使用同一设备名。修改权限会关闭已有客户端会话，请重新连接。
 
 Optional external identity provider configuration for the Relay follows. Supply a signed JWT issued for the gateway's dedicated audience. The provider must expose OIDC discovery and keys. The Relay verifies issuer, audience, expiry and signature, and matches the subject to `users`. Configure the provider to issue tokens appropriate to this resource. The gateway does not issue OAuth tokens, broker browser login, register clients or introspect opaque tokens. Check compatibility with the actual provider and client before deployment.
 
@@ -44,7 +46,7 @@ oidc:
 
 ## Management API · 管理 API
 
-Use a Bearer admin key except for the probes and one-time pairing exchange. The keys shown upon issuance cannot be retrieved again.
+Use a Bearer admin key except for the probes. The dashboard omits credentials.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -52,17 +54,10 @@ Use a Bearer admin key except for the probes and one-time pairing exchange. The 
 | GET | /metrics | Prometheus counts and aggregate duration |
 | GET | /api | Complete dashboard |
 | GET | /api/agents, /api/agents/{id}, /api/servers, /api/tools | Devices, health and original tool definitions |
-| GET | /api/clients, /api/groups, /api/aliases, /api/logs | Policies, names and last 200 calls |
+| GET | /api/clients, /api/users, /api/groups, /api/aliases, /api/logs | Policies, names and last 200 calls |
 | POST | /api/agents/{id}/restart | Restart all services on a device |
 | POST | /api/agents/{id}/servers/{service}/{op} | Request start, stop or restart, then check status |
 | POST | /api/config/reload | Read and validate the Relay configuration |
-| POST | /api | JSON with action, name and optional allow or service |
-
-Supported actions include `pair`, `remove-agent`, `issue`, `rotate`, `policy`, `remove-client`, `group`, `remove-group`, `start`, `stop` and `restart`. For example, send the following JSON to POST /api to issue a restricted key.
-
-```json
-{"action":"issue","name":"viewer","allow":["home/demo/hello"]}
-```
 
 ## Sessions and recovery · 会话与恢复
 
@@ -74,14 +69,23 @@ Agent 的发现连接独立于业务会话。stdio 服务需允许多实例，�
 
 ### Test the dev image · 测试开发镜像
 
-Set and retain a random `ADMIN_KEY` of at least 32 characters in the host environment. If the package is private, authenticate to GHCR before pulling. The following command binds the console to loopback and preserves state in a named volume.
+For a new deployment, use this command to open the generator at http://127.0.0.1:3000/ with a temporary admin key. Select **本地生成配置** and download the files. Stop the temporary container with Ctrl+C.
 
-请先在环境中设置并妥善保存至少 32 位的随机管理密钥 `ADMIN_KEY`。私有包需要先登录 GHCR。每次更新镜像后需重新创建容器，复用原来的密钥和数据卷。
+首次使用可运行下面的临时容器，打开管理台点击「本地生成配置」，下载配置后按 Ctrl+C 停止。正式部署使用生成文件中的管理密钥。
 
 ```sh
-docker run -d --pull=always --name mcp-tunnel-dev \
-  -e ADMIN_KEY -p 127.0.0.1:3000:3000 \
-  -v mcp-tunnel-dev-data:/data ghcr.io/xzzpig/mcp-tunnel:dev
+docker run --rm --read-only -p 127.0.0.1:3000:3000 \
+  -e ADMIN_KEY="$(openssl rand -hex 32)" ghcr.io/xzzpig/mcp-tunnel:dev
+```
+
+Place the complete Relay file at `./config/relay.yaml` with `listen: 0.0.0.0:3000`. Allow container UID 65532 to read it. Keep the Agent configuration on the private device. Mount the directory so that atomic replacements become visible.
+
+将完整配置放在 `./config/relay.yaml`，监听 `0.0.0.0:3000`，确保容器 UID 65532 可读。仅挂载 Relay 配置目录，便于原子替换。Agent 配置留在内网设备。
+
+```sh
+docker run --rm --read-only -p 127.0.0.1:3000:3000 \
+  -v "$PWD/config:/config:ro" ghcr.io/xzzpig/mcp-tunnel:dev \
+  relay -config /config/relay.yaml
 ```
 
 ### Build locally · 本地构建
@@ -90,15 +94,19 @@ On Linux, run `./scripts/build.sh` to compile six CGO-free binaries with checksu
 
 ```sh
 ./scripts/build.sh
-export ADMIN_KEY="$(./bin/mcp-tunnel-linux-amd64 key)"
 docker compose up --build -d
 ```
 
-Persist ADMIN_KEY in your secret manager before replacing the container. Compose binds loopback and uses a named volume at /data. For K3s, create a Secret called mcp-tunnel-admin with key ADMIN_KEY. Provide a TLS Secret called mcp-tunnel-tls and use an image your cluster can pull. Override image and host before applying the [static manifest](../deploy/k3s.yaml) or install the [Helm chart](../deploy/chart).
+### Kubernetes
+
+Create the Secret below for [K3s](../deploy/k3s.yaml) or [Helm](../deploy/chart). Adjust host and TLS Secret before installation. Mount the whole directory without `subPath` for Secret or ConfigMap updates. Kubernetes projection takes additional time. Keep plaintext keys out of ConfigMaps. Repeat the first command to update the Secret.
+
+K3s 和 Helm 均使用包含完整 `relay.yaml` 的 Secret。先调整域名并创建 TLS 证书。更新时重新执行第一条命令，等待 Kubernetes 同步挂载目录。Secret 和 ConfigMap 均应挂载整个目录，避免使用 `subPath`。明文密钥请仅放入 Secret。
 
 ```sh
-helm upgrade --install mcp-tunnel deploy/chart --set host=mcp.example.org --set image="$TUNNEL_IMAGE"
+kubectl create secret generic mcp-tunnel-config --from-file=relay.yaml=./config/relay.yaml --dry-run=client -o yaml | kubectl apply -f -
+helm upgrade --install mcp-tunnel deploy/chart --set host=mcp.example.org
 kubectl port-forward service/mcp-tunnel 3000:3000
 ```
 
-Compose 默认只监听本机，容器以 UID 65532 运行。K3s 安装前请准备可拉取的镜像、持久卷存储类、管理密钥和 TLS 证书。通过端口转发访问控制台。Linux 的 [systemd](../deploy/mcp-tunnel-agent.service) 示例需要 mcp-tunnel 用户和可读的配置。macOS 的 [LaunchAgent](../deploy/io.github.xzzpig.mcp-tunnel.agent.plist) 放入用户 LaunchAgents 目录。Windows 的 [PowerShell 脚本](../deploy/agent.ps1) 接受 -Binary 和 -Config 两个路径，按当前用户登录会话启动。三种模板均应先调整路径并配置本机所需的环境变量。
+Compose 默认只监听本机，容器以 UID 65532 运行。K3s 安装前请准备可拉取的镜像、配置 Secret和 TLS 证书。通过端口转发访问控制台。Linux 的 [systemd](../deploy/mcp-tunnel-agent.service) 示例需要 mcp-tunnel 用户和可读的配置。macOS 的 [LaunchAgent](../deploy/io.github.xzzpig.mcp-tunnel.agent.plist) 放入用户 LaunchAgents 目录。Windows 的 [PowerShell 脚本](../deploy/agent.ps1) 接受 -Binary 和 -Config 两个路径，按当前用户登录会话启动。三种模板均应先调整路径并配置本机所需的环境变量。

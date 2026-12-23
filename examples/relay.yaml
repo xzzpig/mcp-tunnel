@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=./config.schema.json
 listen: 127.0.0.1:3000
-state: gateway.state.json
 admin: ${ADMIN_KEY}
 agents:
   home: ${DEVICE_KEY}

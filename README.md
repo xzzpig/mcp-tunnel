@@ -34,7 +34,7 @@ go build -o mcp-tunnel .
 
 ## Development image
 
-After a push to `dev` passes CI, GitHub Actions updates the Linux amd64 and arm64 image. Pull again before testing. Set `ADMIN_KEY` to a random key of at least 32 characters and persist `/data` as described in [operations](docs/operations.md).
+After a push to `dev` passes CI, GitHub Actions updates the Linux amd64 and arm64 image. Pull again before testing. The Relay runs with a read-only filesystem. [Migrate old state](docs/upgrade.md) before replacing an existing deployment.
 
 ```sh
 docker pull ghcr.io/xzzpig/mcp-tunnel:dev
@@ -70,20 +70,20 @@ Start the Agent in a second terminal in the same working directory.
 
 Rules use `device/service/originalTool`. A single `*` matches a whole segment. The last `*` covers tools only. Grant `home/demo/@resources` or `home/demo/@prompts` explicitly for all resources or prompts of a service. Aliases change display names only. The [example Relay](examples/relay.yaml) renames `hello` to `greet`. The generated demo keeps `hello`.
 
-## Pair a remote device
+## Connect a private device
 
-Run a single Relay behind HTTPS. Forward the Authorization header and WebSocket upgrades on `/ws/`. Keep the console, admin API and metrics on a private network. Generate a device code in the console under 设备与服务 → 配对设备. On the private device, run the following command with the same device name and enter the code within five minutes.
+Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. Keep the console, management API and metrics private.
 
-```sh
-./mcp-tunnel pair -name office -relay https://mcp.example.com -config office.local.yaml
-```
-
-The command writes JSON, a valid YAML subset, and refuses to overwrite an existing file. Add services under `servers` using the [Agent example](examples/agent.yaml), then validate and start. Create a client key under 客户端与权限 and grant only the required tools.
+1. Select **本地生成配置** in the console. Enter the gateway URL, device, internal HTTP MCP endpoint and tool names. The browser generates two editable YAML files locally with three fresh keys. Protect the downloads and merge changes manually for existing installations.
+2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](examples/relay.yaml) and [Agent](examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
+3. On the private device run the following commands.
 
 ```sh
-./mcp-tunnel validate -mode agent -config office.local.yaml
-./mcp-tunnel agent -config office.local.yaml
+./mcp-tunnel validate -mode agent -config agent.yaml
+./mcp-tunnel agent -config agent.yaml
 ```
+
+Manage devices, clients, grants and groups in the file. Both roles poll every three seconds and keep the previous configuration on failure. The console shows status and supports runtime service controls and manual reload. See [operations](docs/operations.md).
 
 ## Deployment and development
 

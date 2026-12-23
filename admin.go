@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
+	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 var page []byte
 
 func newRelay(ctx context.Context, path string) (*Relay, error) {
-	r := &Relay{path: path, devices: map[string]*device{}, views: map[string]*view{}, codes: map[string]pairing{}}
+	r := &Relay{path: path, devices: map[string]*device{}, views: map[string]*view{}}
 	if e := r.reload(ctx); e != nil {
 		return nil, e
 	}
@@ -31,20 +32,44 @@ func (r *Relay) invalidate() {
 		close(v.done)
 		delete(r.views, k)
 	}
-	for n, d := range r.devices {
-		if r.agentKey(n) == "" {
-			d.link.stop()
+}
+
+func (r *Relay) watchConfig(ctx context.Context, hup <-chan os.Signal, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-hup:
+		}
+		if e := r.reload(ctx); e != nil && ctx.Err() == nil {
+			slog.Warn("relay reload rejected, keeping current settings")
 		}
 	}
 }
 
 func (r *Relay) reload(ctx context.Context) error {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
 	c, e := load(r.path, "relay")
 	if e != nil {
 		return e
 	}
-	var verifier *oidc.IDTokenVerifier
-	if c.OIDC.Issuer != "" {
+	// Published configurations are immutable. Serialize reloads without blocking requests during discovery.
+	old := r.cfg
+	if reflect.DeepEqual(old, c) {
+		return nil
+	}
+	if old.Listen != "" && old.Listen != c.Listen {
+		return errors.New("restart required for listen changes")
+	}
+	verifier := r.verifier
+	authChanged := old.OIDC.Issuer != c.OIDC.Issuer || old.OIDC.Audience != c.OIDC.Audience
+	if c.OIDC.Issuer == "" {
+		verifier = nil
+	} else if authChanged {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		provider, e := oidc.NewProvider(ctx, c.OIDC.Issuer)
@@ -55,41 +80,36 @@ func (r *Relay) reload(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cfg.Listen != "" && (r.cfg.Listen != c.Listen || r.cfg.State != c.State) {
-		return errors.New("restart required for listen or state changes")
-	}
-	s := State{map[string]string{}, map[string]Client{}, map[string][]string{}}
-	b, e := os.ReadFile(c.State)
-	if e == nil {
-		if json.Unmarshal(b, &s) != nil || s.Agents == nil || s.Clients == nil || s.Groups == nil {
-			return errors.New("invalid state")
-		}
-	} else if !os.IsNotExist(e) {
-		return e
-	}
-	for n := range s.Agents {
-		if _, ok := c.Agents[n]; ok {
-			return errors.New("duplicate agent")
+	refresh := !reflect.DeepEqual(old.Aliases, c.Aliases)
+	for n, d := range r.devices {
+		if old.Agents[n] != c.Agents[n] {
+			delete(r.devices, n)
+			d.link.stop()
+			refresh = true
 		}
 	}
-	for n, a := range s.Clients {
-		if _, ok := c.Clients[n]; ok || rules(a.Allow) != nil {
-			return errors.New("invalid persisted client")
+	for k, v := range r.views {
+		changed := v.group != "" && !reflect.DeepEqual(old.Groups[v.group], c.Groups[v.group])
+		if n, ok := strings.CutPrefix(v.principal, "key:"); ok {
+			changed = changed || !reflect.DeepEqual(old.Clients[n], c.Clients[n])
+		} else {
+			sub := strings.TrimPrefix(v.principal, "oidc:")
+			_, exists := c.OIDC.Users[sub]
+			changed = changed || authChanged || !exists || !reflect.DeepEqual(old.OIDC.Users[sub], c.OIDC.Users[sub])
 		}
-	}
-	for n, g := range s.Groups {
-		if _, ok := c.Groups[n]; ok || rules(g) != nil {
-			return errors.New("invalid persisted group")
+		if changed {
+			close(v.done)
+			delete(r.views, k)
 		}
-	}
-	r.invalidate()
-	for _, d := range r.devices {
-		d.link.stop()
 	}
 	r.cfg = c
-	r.state = s
 	r.verifier = verifier
-	r.codes = map[string]pairing{}
+	if refresh {
+		r.notifyLocked()
+	}
+	if old.Listen != "" {
+		slog.Info("relay configuration reloaded")
+	}
 	return nil
 }
 
@@ -103,129 +123,24 @@ func (r *Relay) dashboard() map[string]any {
 	agents := map[string]any{}
 	clients := map[string]any{}
 	groups := map[string]any{}
-	for _, set := range []map[string]string{r.cfg.Agents, r.state.Agents} {
-		for n := range set {
-			_, fixed := r.cfg.Agents[n]
-			agents[n] = map[string]any{"fixed": fixed, "online": false}
-			if d := r.devices[n]; d != nil {
-				agents[n] = map[string]any{"fixed": fixed, "online": true, "since": d.since, "services": d.catalogs}
-			}
+	for n := range r.cfg.Agents {
+		agents[n] = map[string]any{"online": false}
+		if d := r.devices[n]; d != nil {
+			agents[n] = map[string]any{"online": true, "since": d.since, "services": d.catalogs}
 		}
 	}
-	for _, set := range []map[string]Client{r.cfg.Clients, r.state.Clients} {
-		for n, c := range set {
-			_, fixed := r.cfg.Clients[n]
-			clients[n] = map[string]any{"fixed": fixed, "allow": c.Allow}
-		}
+	for n, c := range r.cfg.Clients {
+		clients[n] = map[string]any{"allow": c.Allow}
 	}
-	for _, set := range []map[string][]string{r.cfg.Groups, r.state.Groups} {
-		for n, g := range set {
-			_, fixed := r.cfg.Groups[n]
-			groups[n] = map[string]any{"fixed": fixed, "allow": g}
-		}
+	for n, g := range r.cfg.Groups {
+		groups[n] = map[string]any{"allow": g}
 	}
-	return map[string]any{"aliases": r.cfg.Aliases, "agents": agents, "clients": clients, "groups": groups, "calls": r.calls.Load(), "failed": r.failed.Load(), "inflight": r.inflight.Load(), "logs": r.audit}
-}
-
-type change struct {
-	Action, Name, Service string
-	Allow                 []string
-	Code                  string
-}
-
-func (r *Relay) modify(x change) (any, error) {
-	n := x.Name
-	if !idRE.MatchString(n) || rules(x.Allow) != nil {
-		return nil, errors.New("invalid name or rules")
-	}
-	key := secret()
-	out := map[string]string{"status": "ok"}
-	s := State{maps.Clone(r.state.Agents), maps.Clone(r.state.Clients), maps.Clone(r.state.Groups)}
-	switch x.Action {
-	case "pair":
-		if n == "groups" || r.agentKey(n) != "" {
-			return nil, errors.New("device already exists or reserved")
-		}
-		for k, p := range r.codes {
-			if time.Now().After(p.Expires) || p.Name == n {
-				delete(r.codes, k)
-			}
-		}
-		r.codes[digest(key)] = pairing{n, time.Now().Add(5 * time.Minute)}
-		return map[string]string{"code": key}, nil
-	case "redeem":
-		p, ok := r.codes[digest(x.Code)]
-		if !ok || p.Name != n || time.Now().After(p.Expires) || r.agentKey(n) != "" {
-			return nil, denied
-		}
-		delete(r.codes, digest(x.Code))
-		s.Agents[n] = digest(key)
-		out["token"] = key
-	case "remove-agent":
-		if _, ok := s.Agents[n]; !ok {
-			return nil, denied
-		}
-		delete(s.Agents, n)
-	case "issue", "policy", "remove-client", "rotate":
-		if _, ok := r.cfg.Clients[n]; ok {
-			return nil, denied
-		}
-		c, ok := s.Clients[n]
-		if ok == (x.Action == "issue") {
-			return nil, errors.New("client name conflict")
-		}
-		if x.Action == "remove-client" {
-			delete(s.Clients, n)
-		} else {
-			if x.Action != "rotate" {
-				c.Allow = x.Allow
-			}
-			if x.Action != "policy" {
-				c.Token = digest(key)
-				out["token"] = key
-			}
-			s.Clients[n] = c
-		}
-	case "group", "remove-group":
-		if _, ok := r.cfg.Groups[n]; ok {
-			return nil, denied
-		}
-		if x.Action == "group" {
-			s.Groups[n] = x.Allow
-		} else {
-			delete(s.Groups, n)
-		}
-	case "start", "restart", "stop":
-		d := r.devices[n]
-		if d == nil {
-			return nil, errors.New("offline")
-		}
-		if x.Service != "" && d.catalogs[x.Service] == nil {
-			return nil, errors.New("unknown service")
-		}
-		for service := range d.catalogs {
-			if x.Service == "" || x.Service == service {
-				go d.link.send(Frame{Kind: "control", Method: x.Action, Service: service})
-			}
-		}
-		return out, nil
-	default:
-		return nil, errors.New("unknown action")
-	}
-	if e := save(r.cfg.State, s); e != nil {
-		return nil, errors.New("cannot persist state")
-	}
-	r.state = s
-	if x.Action != "redeem" && x.Action != "issue" {
-		r.invalidate()
-	}
-	return out, nil
+	return map[string]any{"users": r.cfg.OIDC.Users, "aliases": r.cfg.Aliases, "agents": agents, "clients": clients, "groups": groups, "calls": r.calls.Load(), "failed": r.failed.Load(), "inflight": r.inflight.Load(), "logs": r.audit}
 }
 
 func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
-	redeem := q.URL.Path == "/pair"
-	if !redeem && !equal(r.cfg.Admin, bearer(q)) {
+	if !equal(r.cfg.Admin, bearer(q)) {
 		r.mu.Unlock()
 		w.WriteHeader(401)
 		return
@@ -244,7 +159,7 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		fmt.Fprintf(w, "tunnel_tools %d\ntunnel_duration_seconds_sum %f\ntunnel_agents %d\ntunnel_services %d\ntunnel_connections_total %d\ntunnel_calls_total %d\ntunnel_failures_total %d\ntunnel_inflight %d\n", tools, float64(r.elapsed.Load())/1e9, len(r.devices), online, r.joins.Load(), r.calls.Load(), r.failed.Load(), r.inflight.Load())
 		return
 	}
-	if q.Method == "GET" && !redeem {
+	if q.Method == "GET" {
 		defer r.mu.Unlock()
 		data := r.dashboard()
 		switch q.URL.Path {
@@ -292,35 +207,32 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		reply(w, true)
 		return
 	}
-	var x change
-	if agent := q.PathValue("agent"); agent != "" {
-		x = change{Action: q.PathValue("op"), Name: agent, Service: q.PathValue("service")}
-		if x.Action != "start" && x.Action != "stop" && x.Action != "restart" {
-			w.WriteHeader(404)
-			return
-		}
-	} else if q.URL.Path != "/api" && !redeem {
+	agent, service, op := q.PathValue("agent"), q.PathValue("service"), q.PathValue("op")
+	if agent == "" || (op != "start" && op != "restart" && op != "stop") {
 		w.WriteHeader(404)
 		return
-	} else if json.NewDecoder(http.MaxBytesReader(w, q.Body, 65536)).Decode(&x) != nil {
-		w.WriteHeader(400)
-		return
-	}
-	if redeem {
-		x.Action = "redeem"
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !redeem && !equal(r.cfg.Admin, bearer(q)) {
+	if !equal(r.cfg.Admin, bearer(q)) {
 		w.WriteHeader(401)
 		return
 	}
-	out, e := r.modify(x)
-	if e != nil {
-		http.Error(w, e.Error(), 400)
+	d := r.devices[agent]
+	if d == nil {
+		http.Error(w, "offline", 400)
 		return
 	}
-	reply(w, out)
+	if service != "" && d.catalogs[service] == nil {
+		http.Error(w, "unknown service", 400)
+		return
+	}
+	for n := range d.catalogs {
+		if service == "" || service == n {
+			go d.link.send(Frame{Kind: "control", Method: op, Service: n})
+		}
+	}
+	reply(w, true)
 }
 
 func (r *Relay) handler() http.Handler {
@@ -329,7 +241,7 @@ func (r *Relay) handler() http.Handler {
 		m.HandleFunc(path, r.serveMCP)
 	}
 	m.HandleFunc("GET /ws/{name}", r.socket)
-	for _, path := range []string{"/api", "/api/", "/metrics", "POST /pair", "POST /api/agents/{agent}/{op}", "POST /api/agents/{agent}/servers/{service}/{op}"} {
+	for _, path := range []string{"/api", "/api/", "/metrics", "POST /api/agents/{agent}/{op}", "POST /api/agents/{agent}/servers/{service}/{op}"} {
 		m.HandleFunc(path, r.api)
 	}
 	for _, path := range []string{"GET /healthz", "GET /readyz"} {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,7 +23,6 @@ import (
 type Config struct {
 	Listen  string
 	Admin   string
-	State   string
 	Agents  map[string]string
 	Clients map[string]Client
 	Groups  map[string][]string
@@ -96,7 +96,7 @@ func load(path, mode string) (Config, error) {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	if dec.Decode(&c) != nil {
+	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
 		return c, errors.New("invalid YAML or unknown field")
 	}
 	expand := func(s string) string {
@@ -109,7 +109,6 @@ func load(path, mode string) (Config, error) {
 			return v
 		})
 	}
-	c.State = expand(c.State)
 	c.Listen = expand(c.Listen)
 	c.Relay = expand(c.Relay)
 	c.OIDC.Public = expand(c.OIDC.Public)
@@ -159,9 +158,6 @@ func load(path, mode string) (Config, error) {
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:3000"
-	}
-	if c.State == "" {
-		c.State = path + ".state.json"
 	}
 	seen := map[string]bool{}
 	check := func(s string) string {

@@ -18,19 +18,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type State struct {
-	Agents  map[string]string
-	Clients map[string]Client
-	Groups  map[string][]string
-}
 type device struct {
 	link     *Peer
 	catalogs map[string]*Catalog
 	since    time.Time
-}
-type pairing struct {
-	Name    string
-	Expires time.Time
 }
 type logEntry struct {
 	At                         time.Time
@@ -42,29 +33,13 @@ type Relay struct {
 	mu                                      sync.Mutex
 	path                                    string
 	cfg                                     Config
-	state                                   State
+	reloadMu                                sync.Mutex
 	verifier                                *oidc.IDTokenVerifier
 	devices                                 map[string]*device
-	codes                                   map[string]pairing
 	views                                   map[string]*view
 	bindings                                sync.Map
 	audit                                   []logEntry
 	calls, failed, joins, inflight, elapsed atomic.Int64
-}
-
-func (r *Relay) agentKey(n string) string {
-	if x := r.cfg.Agents[n]; x != "" {
-		return x
-	}
-	return r.state.Agents[n]
-}
-
-func (r *Relay) group(n string) ([]string, bool) {
-	x, ok := r.cfg.Groups[n]
-	if !ok {
-		x, ok = r.state.Groups[n]
-	}
-	return x, ok
 }
 
 func bearer(q *http.Request) string {
@@ -78,6 +53,9 @@ func bearer(q *http.Request) string {
 func (r *Relay) notify() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.notifyLocked()
+}
+func (r *Relay) notifyLocked() {
 	for _, v := range r.views {
 		v.index = nil
 		select {
@@ -90,7 +68,7 @@ func (r *Relay) notify() {
 func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	name := q.PathValue("name")
 	r.mu.Lock()
-	key := r.agentKey(name)
+	key := r.cfg.Agents[name]
 	r.mu.Unlock()
 	if !equal(key, bearer(q)) {
 		w.WriteHeader(401)
@@ -103,7 +81,7 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	p := peer(q.Context(), ws)
 	d := &device{p, map[string]*Catalog{}, time.Now()}
 	r.mu.Lock()
-	if key != r.agentKey(name) {
+	if key != r.cfg.Agents[name] {
 		r.mu.Unlock()
 		p.stop()
 		ws.CloseNow()
@@ -148,12 +126,10 @@ func (r *Relay) identity(q *http.Request) (string, []string, bool) {
 		return "", nil, false
 	}
 	r.mu.Lock()
-	for _, clients := range []map[string]Client{r.cfg.Clients, r.state.Clients} {
-		for n, c := range clients {
-			if equal(c.Token, key) {
-				r.mu.Unlock()
-				return "key:" + n, c.Allow, true
-			}
+	for n, c := range r.cfg.Clients {
+		if equal(c.Token, key) {
+			r.mu.Unlock()
+			return "key:" + n, c.Allow, true
 		}
 	}
 	v := r.verifier
@@ -219,7 +195,7 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 		v = &view{r: r, principal: user, grants: grants, dirty: make(chan struct{}, 1), done: make(chan struct{})}
 		if d == "groups" {
 			v.group = s
-			v.filter, ok = r.group(s)
+			v.filter, ok = r.cfg.Groups[s]
 			if !ok {
 				r.mu.Unlock()
 				w.WriteHeader(404)
@@ -259,9 +235,6 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 func (r *Relay) valid(user, key string, rs []string) bool {
 	if n, ok := strings.CutPrefix(user, "key:"); ok {
 		c, found := r.cfg.Clients[n]
-		if !found {
-			c, found = r.state.Clients[n]
-		}
 		return found && equal(c.Token, key) && slices.Equal(c.Allow, rs)
 	}
 	a, ok := r.cfg.OIDC.Users[strings.TrimPrefix(user, "oidc:")]

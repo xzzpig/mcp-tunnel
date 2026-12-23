@@ -2,13 +2,10 @@ services:
   relay:
     build: .
     restart: unless-stopped
-    environment:
-      ADMIN_KEY: ${ADMIN_KEY:?Set ADMIN_KEY}
+    command: ["relay", "-config", "/config/relay.yaml"]
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - gateway:/data
+      - ./config:/config:ro
     read_only: true
     cap_drop: [ALL]
-volumes:
-  gateway: {}

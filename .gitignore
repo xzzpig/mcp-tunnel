@@ -7,3 +7,4 @@
 *.state.json
 .env
 /mcp-tunnel.local/
+/config/

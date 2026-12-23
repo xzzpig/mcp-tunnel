@@ -3,7 +3,6 @@ FROM scratch
 ARG TARGETARCH
 COPY --chmod=0555 bin/mcp-tunnel-linux-${TARGETARCH} /mcp-tunnel
 COPY --chmod=0444 bin/ca-certificates.crt /ca-certificates.crt
-COPY --chmod=0750 --chown=65532:65532 deploy/data/ /data/
 COPY --chmod=0444 deploy/relay.yaml /relay.yaml
 ENV SSL_CERT_FILE=/ca-certificates.crt
 USER 65532:65532
