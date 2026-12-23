@@ -457,8 +457,10 @@ function renderCatalog(body,head,search,agents){
  el(summary,'strong',label)
  el(summary,'small',count,'push')
  node.open=opened
- node.ontoggle=()=>{
- if(!node.isConnected)return
+ // The native toggle event can arrive after search has replaced this node.
+ summary.onclick=e=>{
+ e.preventDefault()
+ node.open=!node.open
  if(!toolQuery.trim())remember(node.open)
  }
  return node
@@ -505,7 +507,9 @@ function renderCatalog(body,head,search,agents){
  if(!tree.childElementCount)el(tree,'p',q?'没有匹配的工具':'暂无已注册工具','hint')
  }
  function expand(open){
- for(const node of tree.querySelectorAll('.deviceNode,.serviceNode'))node.open=open
+ for(const node of tree.querySelectorAll('.deviceNode,.serviceNode')){
+ if(node.open!==open)node.firstElementChild.click()
+ }
  }
  button(head,'全部展开',()=>expand(true))
  button(head,'全部收起',()=>expand(false))

@@ -345,7 +345,13 @@ def check_catalog(page):
     assert page.locator(".toolNode").count() == 0
     page.locator(".serviceNode > summary").nth(1).click()
     page.get_by_text("hello", exact=True).wait_for()
-    page.locator(".deviceNode > summary").last.click()
+    # Search before the browser dispatches the asynchronous details toggle event.
+    page.evaluate("""() => {
+        document.querySelectorAll('.deviceNode > summary')[1].click()
+        const search = document.getElementById('search')
+        search.value = 'GREET'
+        search.dispatchEvent(new Event('input'))
+    }""")
     for term in ("GREET", "home/demo/tool_777 ", "find this description", "needle"):
         page.fill("#search", term)
         assert page.locator(".deviceNode").count() == 1
