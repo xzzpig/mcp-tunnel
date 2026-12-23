@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"github.com/coder/websocket/wsjson"
 	"net/http"
 	"strings"
 	"testing"
@@ -72,5 +74,76 @@ func TestControlAcknowledgements(t *testing.T) {
 	}
 	if <-w.control != "stop" || <-w.control != "start" {
 		t.Fatal("unexpected order")
+	}
+}
+
+func TestBatchControlResults(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.url, "http")+"/ws/home", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + f.device}}})
+	must(t, err)
+	defer conn.CloseNow()
+	for _, n := range []string{"c", "a", "b"} {
+		must(t, wsjson.Write(ctx, conn, Frame{Kind: "catalog", Service: n, Data: encode(Catalog{Status: "online"})}))
+	}
+	var d *device
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d = f.r.devices["home"]
+		return d != nil && len(d.catalogs) == 3
+	})
+	req, err := http.NewRequestWithContext(ctx, "POST", f.url+"/api/agents/home/restart", nil)
+	must(t, err)
+	req.Header.Set("Authorization", "Bearer "+f.admin)
+	type response struct {
+		status int
+		report controlReport
+		err    error
+	}
+	done := make(chan response, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- response{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		var report controlReport
+		err = json.NewDecoder(resp.Body).Decode(&report)
+		done <- response{resp.StatusCode, report, err}
+	}()
+	for _, name := range []string{"a", "b", "c"} {
+		var cmd Frame
+		must(t, wsjson.Read(ctx, conn, &cmd))
+		if cmd.Service != name || cmd.Method != "restart" {
+			t.Fatal(cmd)
+		}
+		ack := Frame{Kind: "reply", ID: cmd.ID}
+		if name == "b" {
+			ack.Error = "queue full"
+		}
+		must(t, wsjson.Write(ctx, conn, ack))
+	}
+	res := <-done
+	must(t, res.err)
+	r := res.report
+	if res.status != 502 || r.Success || r.Results["a"].Status != "accepted" || r.Results["b"].Status != "rejected" || r.Results["c"].Status != "accepted" {
+		t.Fatal(res)
+	}
+	// A sent command with no reply has an unknown outcome. Never retry it.
+	timed, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer stop()
+	ch := make(chan controlReport, 1)
+	go func() { ch <- d.control(timed, []string{"c", "a", "b"}, "stop") }()
+	var cmd Frame
+	must(t, wsjson.Read(ctx, conn, &cmd))
+	if cmd.Service != "a" {
+		t.Fatal(cmd)
+	}
+	r = <-ch
+	if r.Success || r.Results["a"].Status != "unknown" || r.Results["b"].Status != "not_sent" || r.Results["c"].Status != "not_sent" {
+		t.Fatal(r)
 	}
 }

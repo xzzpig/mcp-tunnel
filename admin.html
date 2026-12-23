@@ -14,6 +14,7 @@
 <form class="panel" id="login"><h1>连接网关</h1><p class="hint">输入 Relay 管理密钥。关闭或刷新页面后需要重新输入。</p><label>管理密钥<input required type="password" autocomplete="off" id="key"></label><button class="primary">进入控制台</button></form>
 <div id="error" role="alert"></div>
 <section id="console" hidden>
+<div id="commands" class="panel" role="status" hidden></div>
 <div id="stats"></div>
 <nav id="nav"></nav>
 <div id="body" class="panel"></div>
@@ -64,6 +65,11 @@ function button(parent,label,fn,cls=''){
 }
 async function api(path='/api',body){
  const res=await fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+ if(res.status===502&&res.headers.get('content-type')?.includes('application/json')){
+ const report=await res.json()
+ if(report.results)return report
+ throw Error('未收到操作结果，请先检查服务状态')
+ }
  if(!res.ok)throw Error(res.status===401?'管理密钥无效':await res.text()||'请求失败')
  return res.json()
 }
@@ -80,14 +86,29 @@ async function refresh(){
  }catch(e){fail(e)}
 }
 function control(parent,label,action,name,service=''){
- button(parent,label,async()=>{
+ const trigger=button(parent,label,async()=>{
  if(!confirm(label+' '+name+(service?'/'+service:'')+'？'))return
+ trigger.disabled=true
+ const box=$('commands')
  try{
- await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
- $('stamp').textContent='Agent 已接收，等待状态更新'
+ const result=await api('/api/agents/'+name+(service?'/servers/'+service:'')+'/'+action,{})
+ const labels={accepted:'已入队',rejected:'已拒绝',unknown:'结果未知，请先检查服务状态',not_sent:'未发送'}
+ if(!box.contains(parent)){
+ box.replaceChildren()
+ el(box,'strong',name+' · '+label)
+ button(box,'关闭',()=>{box.hidden=true})
+ }else{parent.remove()}
+ box.hidden=false
+ for(const [id,item] of Object.entries(result.results)){
+ const row=el(box,'div','','row item')
+ el(row,'code',name+'/'+id)
+ el(row,'span',labels[item.status]||item.status)
+ if(item.error)el(row,'small',item.error)
+ if(['rejected','not_sent'].includes(item.status))control(row,'重试'+({start:'启动',stop:'停止',restart:'重启'})[action],action,name,id)
+ }
  await new Promise(resolve=>setTimeout(resolve,500))
  await refresh()
- }catch(e){fail(e)}
+ }catch(e){fail(e);trigger.disabled=false}
  })
 }
 function render(){

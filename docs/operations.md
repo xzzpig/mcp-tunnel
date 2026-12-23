@@ -27,6 +27,23 @@ Control requests return success once the Agent accepts the command into its queu
 
 Agent 确认命令入队后管理接口返回成功，实际执行结果请查看服务状态。队列满或未收到确认时返回 HTTP 502。超时后命令可能已执行，重试前请先检查状态。
 
+The JSON response includes `action`, `success` and a `results` map keyed by service. Commands run in service name order within a shared 10-second budget. Rejecting one command does not abort later commands. Retry only `rejected` or `not_sent` items. Keep Agent and Relay on matching builds. Agents predating acknowledgements can execute commands without reporting success.
+
+控制接口按服务名顺序处理，共享 10 秒预算。响应包含 `action`、`success` 和按服务名索引的 `results`。单项拒绝后继续处理其余服务。请使用相同版本的 Agent 和 Relay，旧 Agent 可能已执行命令但没有返回确认。
+
+| Status | Meaning · 含义 |
+| --- | --- |
+| `accepted` | Queued · 已入队，等待实际状态更新 |
+| `rejected` | Agent declined · 明确拒绝，可单独重试 |
+| `unknown` | Missing confirmation · 结果未知，核实后再操作 |
+| `not_sent` | Never dispatched · 未发送，可单独重试 |
+
+## Protocol negotiation · 协议协商
+
+The stateful Relay targets `2025-11-25`. The Go SDK client requesting `2026-07-28` falls back to this baseline. Native stateless `2026-07-28` subscriptions are outside the current scope.
+
+有状态 Relay 以 `2025-11-25` 为支持基线。请求 `2026-07-28` 的 Go SDK 客户端会回退到该版本。当前未实现新版无状态订阅。
+
 ## Sessions and recovery · 会话与恢复
 
 An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay expires idle sessions after 15 minutes. Workers reclaim idle sessions after 20 minutes unless they still have active subscriptions. On reconnect and during periodic cleanup, the Agent checks these bindings with the Relay to clear orphaned subscriptions. A failed discovery refresh blocks new work and cancels queued calls, while admitted calls keep their own deadlines. Explicit stops and restarts also cancel running calls. Remote cancellation is best effort. Stateless clients cannot expect persistent state across requests.

@@ -56,9 +56,8 @@ func TestPromptCollision(t *testing.T) {
 }
 
 func TestSubscriptionIsolation(t *testing.T) {
-	for _, version := range []string{"2025-11-25", "2026-07-28"} {
-		t.Run(version, func(t *testing.T) { testSubscriptions(t, version) })
-	}
+	t.Run("baseline", func(t *testing.T) { testSubscriptions(t, "2025-11-25") })
+	t.Run("new-client-fallback", func(t *testing.T) { testSubscriptions(t, "2026-07-28") })
 }
 
 func testSubscriptions(t *testing.T, version string) {
@@ -84,6 +83,11 @@ func testSubscriptions(t *testing.T, version string) {
 		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: version})
 		must(t, err)
 		defer cs.Close()
+		// Stateful Relay sessions use the 2025-11-25 handshake. A newer SDK
+		// client must fall back before we can use its subscription API.
+		if negotiated := cs.InitializeResult().ProtocolVersion; negotiated != "2025-11-25" {
+			t.Fatalf("requested %s, negotiated %s; expected 2025-11-25", version, negotiated)
+		}
 		if i == 0 {
 			first = cs
 		}

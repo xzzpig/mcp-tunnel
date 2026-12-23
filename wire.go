@@ -56,22 +56,40 @@ func (p *Peer) call(ctx context.Context, f Frame, out any) error {
 	return p.request(ctx, f, out)
 }
 
+// A negative acknowledgement is distinct from a transport failure: only the
+// former proves that the Agent rejected a control command.
+type controlRejected struct{ reason string }
+
+func (e *controlRejected) Error() string { return e.reason }
+
 func (p *Peer) request(ctx context.Context, f Frame, out any) error {
 	f.ID = secret()
 	ch := make(chan Frame, 1)
 	p.pending.Store(f.ID, ch)
 	defer p.pending.Delete(f.ID)
-	if err := p.send(f); err != nil {
+	if f.Kind == "control" {
+		// Include the write in the device-wide deadline. A failed WebSocket
+		// write makes this connection unusable, so skip the remaining services.
+		if err := wsjson.Write(ctx, p.ws, f); err != nil {
+			p.stop()
+			return err
+		}
+	} else if err := p.send(f); err != nil {
 		return err
 	}
 	select {
 	case <-p.ctx.Done():
 		return errors.New("tunnel closed")
 	case <-ctx.Done():
-		p.send(Frame{Kind: "cancel", ID: f.ID})
+		if f.Kind != "control" {
+			p.send(Frame{Kind: "cancel", ID: f.ID})
+		}
 		return ctx.Err()
 	case reply := <-ch:
 		if reply.Error != "" {
+			if f.Kind == "control" {
+				return &controlRejected{reply.Error}
+			}
 			return errors.New(reply.Error)
 		}
 		if out == nil {

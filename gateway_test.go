@@ -408,6 +408,9 @@ func TestAutomaticNegotiation(t *testing.T) {
 	f.start(t, Service{URL: upstream.URL, Timeout: 4 * time.Second, Concurrency: 1})
 	cs, e := mcp.NewClient(app, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, nil)
 	must(t, e)
+	if got := cs.InitializeResult().ProtocolVersion; got != "2025-11-25" {
+		t.Fatalf("unexpected negotiated protocol %s", got)
+	}
 	defer cs.Close()
 	l, e := cs.ListTools(ctx, nil)
 	must(t, e)

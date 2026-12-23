@@ -255,31 +255,58 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(q.Context(), 10*time.Second)
 	defer cancel()
-	if err := d.control(ctx, names, op); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
+	report := d.control(ctx, names, op)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if !report.Success {
+		w.WriteHeader(http.StatusBadGateway)
 	}
-	reply(w, true)
+	json.NewEncoder(w).Encode(report)
 }
 
-// Serialize commands per device through acknowledgement. Acknowledgement
-// means queued, not completed. Actual state comes from catalog updates.
-func (d *device) control(ctx context.Context, names []string, op string) error {
+type controlResult struct {
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+type controlReport struct {
+	Action  string                   `json:"action"`
+	Success bool                     `json:"success"`
+	Results map[string]controlResult `json:"results"`
+}
+
+// All device commands share a deadline and run in deterministic order.
+// Rejections are definitive. A lost acknowledgement must not trigger a retry.
+func (d *device) control(ctx context.Context, names []string, op string) controlReport {
+	report := controlReport{Action: op, Results: make(map[string]controlResult, len(names))}
+	slices.Sort(names)
+	for _, n := range names {
+		report.Results[n] = controlResult{Status: "not_sent"}
+	}
 	select {
 	case d.controls <- struct{}{}:
 		defer func() { <-d.controls }()
 	case <-ctx.Done():
-		return ctx.Err()
+		return report
 	}
+	accepted := 0
 	for _, n := range names {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil || d.link.ctx.Err() != nil {
+			break
 		}
-		if err := d.link.request(ctx, Frame{Kind: "control", Method: op, Service: n}, nil); err != nil {
-			return fmt.Errorf("%s: %w", n, err)
+		err := d.link.request(ctx, Frame{Kind: "control", Method: op, Service: n}, nil)
+		var rejected *controlRejected
+		switch {
+		case err == nil:
+			report.Results[n] = controlResult{Status: "accepted"}
+			accepted++
+		case errors.As(err, &rejected):
+			report.Results[n] = controlResult{Status: "rejected", Error: err.Error()}
+		default:
+			report.Results[n] = controlResult{Status: "unknown", Error: err.Error()}
 		}
 	}
-	return nil
+	report.Success = accepted == len(names)
+	return report
 }
 
 func (r *Relay) handler() http.Handler {
