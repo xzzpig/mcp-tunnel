@@ -34,3 +34,18 @@ Run the following command to exercise both production idle limits over real HTTP
 ```sh
 MCP_TEST_REAL_IDLE=1 go test -race -v -count=1 -timeout 25m -run '^TestSubscriptionAcrossIdleLimits$' .
 ```
+
+### Connection lifecycle matrix / 连接生命周期测试矩阵
+
+The regular race suite covers the following paths over local transports. Run the soak test above to exercise the production timeouts in real time.
+
+常规竞态测试覆盖以下本地链路。验证生产环境的实际超时时长时，另行运行上面的长时间测试。
+
+| Stage / 阶段 | Checks / 检查项 | Tests |
+| --- | --- | --- |
+| Handshake / 初始化 | Block POST or first SSE GET × stop, restart, generation cancellation, timeout / 阻塞 POST 或首次 GET，分别停止、重启、取消旧实例及超时 | `TestConnectionLifecycleMatrix` |
+| Reload / 配置重载 | Replace config while GET and DELETE hang / GET 和 DELETE 挂起时替换配置并恢复上线 | `TestAgentReloadDuringSSEHandshake` |
+| Discovery and calls / 发现与调用 | Interrupted discovery, in-flight calls and queued work / 发现失败、调用继续、控制取消和队列回收 | `TestDiscoveryFailureDuringCall`, `TestStopCancelsQueue` |
+| Subscription / 订阅 | Delivery, unsubscribe, isolation, idle cleanup / 更新送达、退订、隔离及空闲回收 | `TestSubscriptionAcrossIdleLimits`, `TestSubscriptionIsolation` |
+| Stream loss / 断流 | Grace period, failed reconnects, orphan cleanup / 宽限期、失败重连及孤儿清理 | `TestSubscriptionStreamLoss`, `TestSubscriptionIdleAndReconciliation` |
+| Tunnel reconnect / 隧道重连 | Session continuity and catalog replay / 会话保留及清单重放 | `TestGateway`, `TestReconnectPublicationOrder`, `TestBatchControlResults` |

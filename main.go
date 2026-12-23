@@ -63,37 +63,7 @@ func run() error {
 		}
 		return e
 	case "agent":
-		c, e := load(*path, "agent")
-		if e != nil {
-			return e
-		}
-		for ctx.Err() == nil {
-			child, cancel := context.WithCancel(ctx)
-			done := make(chan struct{})
-			go func(c Config) { defer close(done); runAgent(child, c) }(c)
-			tick := time.NewTicker(3 * time.Second)
-		loop:
-			for {
-				select {
-				case <-ctx.Done():
-					break loop
-				case <-tick.C:
-					next, e := load(*path, "agent")
-					if e != nil {
-						slog.Warn("invalid agent config, keeping current settings")
-						continue
-					}
-					if !bytes.Equal(encode(c), encode(next)) {
-						c = next
-						break loop
-					}
-				}
-			}
-			tick.Stop()
-			cancel()
-			<-done
-		}
-		return nil
+		return watchAgent(ctx, *path, 3*time.Second)
 	case "relay":
 		r, e := newRelay(ctx, *path)
 		if e != nil {
@@ -126,4 +96,38 @@ func run() error {
 		return nil
 	}
 	return errors.New("unknown subcommand")
+}
+
+func watchAgent(ctx context.Context, path string, interval time.Duration) error {
+	c, e := load(path, "agent")
+	if e != nil {
+		return e
+	}
+	for ctx.Err() == nil {
+		child, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func(c Config) { defer close(done); runAgent(child, c) }(c)
+		tick := time.NewTicker(interval)
+	loop:
+		for {
+			select {
+			case <-ctx.Done():
+				break loop
+			case <-tick.C:
+				next, e := load(path, "agent")
+				if e != nil {
+					slog.Warn("invalid agent config, keeping current settings")
+					continue
+				}
+				if !bytes.Equal(encode(c), encode(next)) {
+					c = next
+					break loop
+				}
+			}
+		}
+		tick.Stop()
+		cancel()
+		<-done
+	}
+	return nil
 }

@@ -161,6 +161,21 @@ func TestSubscriptionStreamLoss(t *testing.T) {
 	drop()
 	waitFor(t, func() bool { n, last := state(); return n == 0 && !last.Before(lost) })
 	_, last := state()
+	// Invalid reconnects must not renew the grace period.
+	for range 2 {
+		req := httptest.NewRequest(http.MethodGet, "/mcp/home/demo", nil)
+		req.Header.Set("Authorization", "Bearer "+f.key)
+		req.Header.Set("Mcp-Session-Id", cs.ID())
+		req.Header.Set("Accept", "application/json")
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if out.Code != http.StatusBadRequest {
+			t.Fatal(out.Code)
+		}
+		if n, after := state(); n != 0 || !last.Equal(after) {
+			t.Fatal("failed GET renewed subscription")
+		}
+	}
 	v.activity.reap(v.server, last.Add(idleTimeout-time.Second))
 	if len(slices.Collect(v.server.Sessions())) != 1 {
 		t.Fatal("no reconnection grace period")

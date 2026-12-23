@@ -134,11 +134,41 @@ func (w *worker) changed() {
 	}
 }
 
+// The SDK detaches the standalone GET from Connect's context and retries
+// transport errors. Close the underlying connection on cancellation to
+// interrupt both a pending handshake and its retry loop.
+type initializingTransport struct {
+	mcp.Transport
+	stop    func() bool
+	headers headers
+	ready   atomic.Bool
+}
+
+// Close sends DELETE before canceling outstanding I/O. Bound that cleanup
+// on an unfinished handshake, even if the upstream stopped answering entirely.
+func (t *initializingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodDelete && !t.ready.Load() {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		return t.headers.RoundTrip(r.WithContext(ctx))
+	}
+	return t.headers.RoundTrip(r)
+}
+
+func (t *initializingTransport) Connect(ctx context.Context) (mcp.Connection, error) {
+	conn, err := t.Transport.Connect(ctx)
+	if err == nil {
+		t.stop = context.AfterFunc(ctx, func() { conn.Close() })
+	}
+	return conn, err
+}
+
 func (w *worker) connect(ctx context.Context, id string) (*mcp.ClientSession, error) {
 	cfg := w.cfg
 	var transport mcp.Transport
+	init := &initializingTransport{headers: headers(cfg.Headers)}
 	if cfg.URL != "" {
-		hc := &http.Client{Transport: headers(cfg.Headers), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		hc := &http.Client{Transport: init, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		if cfg.SSE {
 			transport = &mcp.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: hc, MaxEventSize: 64 << 20}
 		} else {
@@ -187,7 +217,21 @@ func (w *worker) connect(ctx context.Context, id string) (*mcp.ClientSession, er
 			return out, callback(ctx, "elicit", r.Params, out)
 		}
 	}
-	return mcp.NewClient(app, opts).Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	client := mcp.NewClient(app, opts)
+	options := &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"}
+	if cfg.URL == "" {
+		return client.Connect(ctx, transport, options)
+	}
+	init.Transport = transport
+	cs, err := client.Connect(ctx, init, options)
+	if init.stop != nil && !init.stop() {
+		if cs != nil {
+			cs.Close()
+		}
+		return nil, ctx.Err()
+	}
+	init.ready.Store(err == nil)
+	return cs, err
 }
 
 func collect[T any](seq iter.Seq2[T, error]) ([]T, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"mime"
 	"net/http"
 	"sync"
 	"time"
@@ -65,27 +66,53 @@ func (a *sessionActivity) receive(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// The SDK validates a GET before committing its SSE response. An error
+// response must never count as a stream or renew the reconnect window.
+type streamWriter struct {
+	http.ResponseWriter
+	onOpen func()
+}
+
+func (w *streamWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *streamWriter) WriteHeader(status int) {
+	if status >= 200 && w.onOpen != nil {
+		media, _, _ := mime.ParseMediaType(w.Header().Get("Content-Type"))
+		if status == http.StatusOK && media == "text/event-stream" {
+			w.onOpen()
+		}
+		w.onOpen = nil
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
 func (a *sessionActivity) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
+		if r.Method != http.MethodGet {
+			h.ServeHTTP(w, r)
+			return
+		}
+		var state *activity
+		sw := &streamWriter{ResponseWriter: w, onOpen: func() {
 			a.mu.Lock()
-			state := a.entries[r.Header.Get("Mcp-Session-Id")]
+			defer a.mu.Unlock()
+			state = a.entries[r.Header.Get("Mcp-Session-Id")]
 			if state != nil {
 				state.streams++
 			}
-			a.mu.Unlock()
-			if state != nil {
-				defer func() {
-					a.mu.Lock()
-					state.streams--
-					if state.streams == 0 && len(state.subscriptions) > 0 {
-						state.last = time.Now()
-					}
-					a.mu.Unlock()
-				}()
+		}}
+		defer func() {
+			if state == nil {
+				return
 			}
-		}
-		h.ServeHTTP(w, r)
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			state.streams--
+			if state.streams == 0 && len(state.subscriptions) > 0 {
+				state.last = time.Now()
+			}
+		}()
+		h.ServeHTTP(sw, r)
 	})
 }
 
