@@ -29,6 +29,18 @@ type cancelTrace struct {
 }
 type cancelTraceKey struct{}
 
+func traceCancellation(ctx context.Context) (context.Context, func()) {
+	trace := &cancelTrace{ctx, make(chan struct{}, 1)}
+	return context.WithValue(ctx, cancelTraceKey{}, trace), func() {
+		if ctx.Err() != nil {
+			select {
+			case <-trace.sent:
+			case <-time.After(time.Second):
+			}
+		}
+	}
+}
+
 type headers map[string]string
 
 func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -80,8 +92,15 @@ type localSession struct {
 }
 
 func (w *worker) publish(cat *Catalog) {
+	w.publishIfActive(context.Background(), cat)
+}
+
+func (w *worker) publishIfActive(ctx context.Context, cat *Catalog) {
 	w.publishMu.Lock()
 	defer w.publishMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	w.mu.Lock()
 	if cat.Status == "online" && w.cycle == nil {
 		w.cycle, w.cancelCycle = context.WithCancel(context.Background())
@@ -188,6 +207,11 @@ func collect[T any](seq iter.Seq2[T, error]) ([]T, error) {
 func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
 	defer cancel()
+	if w.cfg.URL != "" {
+		var drain func()
+		ctx, drain = traceCancellation(ctx)
+		defer drain()
+	}
 	caps := cs.InitializeResult().Capabilities
 	cat := &Catalog{Status: "online"}
 	var err error
@@ -221,7 +245,7 @@ func (w *worker) refresh(ctx context.Context, cs *mcp.ClientSession) error {
 		}
 	}
 	if string(encode(cat)) != string(encode(w.info.Load())) {
-		w.publish(cat)
+		w.publishIfActive(ctx, cat)
 	}
 	return nil
 }
@@ -249,56 +273,73 @@ func (w *worker) clear(all bool) {
 	closing.Wait()
 }
 
+// discover owns one discovery connection. Only run consumes control messages.
+func (w *worker) discover(ctx context.Context) (healthy bool) {
+	init, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
+	cs, err := w.connect(init, "")
+	cancel()
+	if err != nil {
+		return false
+	}
+	defer cs.Close()
+	done := make(chan struct{})
+	go func() { cs.Wait(); close(done) }()
+	tick := time.NewTicker(45 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil && w.refresh(ctx, cs) == nil {
+		healthy = true
+		select {
+		case <-ctx.Done():
+			return healthy
+		case <-done:
+			return healthy
+		case <-w.dirty:
+		case <-tick.C:
+			w.clear(false)
+			if p := w.agent.link.Load(); p != nil {
+				w.checkSubscriptions(p)
+			}
+		}
+	}
+	return healthy
+}
+
 func (w *worker) run(ctx context.Context) {
 	defer w.clear(true)
 	delay := time.Second
 	for ctx.Err() == nil {
 		w.announcedTools.Store(false)
 		w.publish(&Catalog{Status: "connecting"})
-		init, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
-		cs, e := w.connect(init, "")
-		cancel()
+		cycle, cancel := context.WithCancel(ctx)
+		done := make(chan bool, 1)
+		go func() { done <- w.discover(cycle) }()
+		interrupted := true
 		var action string
-		if e == nil {
-			done := make(chan struct{})
-			go func() { cs.Wait(); close(done) }()
-			tick := time.NewTicker(45 * time.Second)
-		monitor:
-			for {
-				if w.refresh(ctx, cs) != nil {
-					break
-				}
+		select {
+		case <-ctx.Done():
+		case action = <-w.control:
+		case healthy := <-done:
+			interrupted = false
+			if healthy {
 				delay = time.Second
-				select {
-				case <-ctx.Done():
-					break monitor
-				case action = <-w.control:
-					break monitor
-				case <-done:
-					break monitor
-				case <-w.dirty:
-				case <-tick.C:
-					w.clear(false)
-					if p := w.agent.link.Load(); p != nil {
-						w.checkSubscriptions(p)
-					}
-				}
 			}
-			tick.Stop()
-			cs.Close()
 		}
+		cancel()
 		w.publish(&Catalog{Status: "offline"})
-		if action == "" {
+		if interrupted {
+			// Cancel admitted calls before waiting for discovery transport cleanup.
+			w.clear(true)
+			<-done
+			delay = time.Second
+		} else {
 			select {
 			case <-ctx.Done():
 				return
 			case action = <-w.control:
+				w.clear(true)
 			case <-time.After(delay):
 				delay = min(delay*2, 30*time.Second)
 			}
-		}
-		if action != "" {
-			w.clear(true)
 		}
 		for action == "stop" {
 			w.publish(&Catalog{Status: "stopped"})
@@ -444,14 +485,11 @@ func (a *Agent) handle(ctx context.Context, f Frame) (any, error) {
 	}
 	cs := session.client
 	if w.cfg.URL != "" {
-		trace := &cancelTrace{ctx, make(chan struct{}, 1)}
-		ctx = context.WithValue(ctx, cancelTraceKey{}, trace)
+		var drain func()
+		ctx, drain = traceCancellation(ctx)
 		defer func() {
-			if session.life.Err() != nil && ctx.Err() != nil {
-				select {
-				case <-trace.sent:
-				case <-time.After(time.Second):
-				}
+			if session.life.Err() != nil {
+				drain()
 			}
 		}()
 	}

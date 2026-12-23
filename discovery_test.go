@@ -22,6 +22,9 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 			started, finish := make(chan struct{}), make(chan struct{})
 			cancelled := make(chan struct{})
 			var fail atomic.Bool
+			blocked := make(chan struct{}, 1)
+			discoveryCanceled := make(chan struct{})
+			unblock := make(chan struct{})
 			srv := demoServer()
 			srv.AddTool(&mcp.Tool{Name: "long", InputSchema: map[string]any{"type": "object"}}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				close(started)
@@ -35,7 +38,17 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 			})
 			srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, m string, r mcp.Request) (mcp.Result, error) {
-					if m == "tools/list" && fail.Load() {
+					if m == "tools/list" && fail.Swap(false) {
+						if action != "refresh" {
+							blocked <- struct{}{}
+							select {
+							case <-ctx.Done():
+								close(discoveryCanceled)
+								return nil, ctx.Err()
+							case <-unblock:
+								return nil, errors.New("test cleanup")
+							}
+						}
 						return nil, errors.New("discovery temporarily unavailable")
 					}
 					return next(ctx, m, r)
@@ -43,6 +56,7 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 			})
 			up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
 			defer up.Close()
+			defer close(unblock)
 			defer closeIfRunning(action, finish)
 			w := onlineWorker()
 			w.cfg.URL = up.URL
@@ -66,13 +80,20 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+			startedControl := time.Now()
+			fail.Store(true)
+			w.changed()
 			if action == "refresh" {
-				fail.Store(true)
-				w.changed()
 				waitFor(t, func() bool { return w.info.Load().Status == "offline" })
 				close(finish)
 			} else {
-				w.control <- action
+				select {
+				case <-blocked:
+				case <-ctx.Done():
+					t.Fatal("refresh never blocked")
+				}
+				_, err := w.agent.handle(ctx, Frame{Kind: "control", Service: w.name, Method: action})
+				must(t, err)
 			}
 			select {
 			case err := <-result:
@@ -89,6 +110,21 @@ func TestDiscoveryFailureDuringCall(t *testing.T) {
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("call did not finish")
+			}
+			if action != "refresh" {
+				want := "stopped"
+				if action == "restart" {
+					want = "online"
+				}
+				waitFor(t, func() bool { return w.info.Load().Status == want })
+				select {
+				case <-discoveryCanceled:
+				default:
+					t.Fatal("blocked discovery did not receive cancellation")
+				}
+				if time.Since(startedControl) > 3*time.Second {
+					t.Fatal("control blocked on discovery cleanup")
+				}
 			}
 		})
 	}

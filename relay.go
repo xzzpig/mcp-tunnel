@@ -157,8 +157,9 @@ func (r *Relay) identity(q *http.Request) (string, []string, bool) {
 }
 
 type view struct {
-	active int
-	last   time.Time
+	activity sessionActivity
+	active   int
+	last     time.Time
 	// The relay mutex guards the index. Invalidate it on each catalog change.
 	index  map[string]target
 	listed *mcp.ListToolsResult
@@ -312,7 +313,8 @@ func (v *view) init() {
 			return next(ctx, m, req)
 		}
 	})
-	v.http = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, &mcp.StreamableHTTPOptions{SessionTimeout: idleTimeout})
+	v.server.AddReceivingMiddleware(v.activity.receive)
+	v.http = v.activity.wrap(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, nil))
 	v.dirty <- struct{}{}
 	go v.watch()
 }
@@ -321,9 +323,13 @@ func (v *view) init() {
 // subscription listeners receive change events. Middleware serves the original
 // schemas and rechecks access on every call.
 func (v *view) watch() {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
 	previous := map[string]string{}
 	for {
 		select {
+		case now := <-tick.C:
+			v.activity.reap(v.server, now)
 		case <-v.done:
 			for s := range v.server.Sessions() {
 				s.Close()

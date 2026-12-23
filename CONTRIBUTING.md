@@ -24,3 +24,13 @@ After building, run these commands in a Python virtual environment with Chromium
 python -m pip install playwright==1.56.0
 python scripts/test_console.py ./mcp-tunnel
 ```
+
+### Subscription soak test / 资源订阅长时间测试
+
+Run the following command to exercise both production idle limits over real HTTP and WebSocket connections. It takes about 21 minutes. Normal test runs use an accelerated Relay sweep.
+
+以下测试用真实 HTTP 和 WebSocket 连接跨越 Relay 和 Agent 的默认空闲时限，耗时约 21 分钟。常规测试使用加速的 Relay 回收检查。
+
+```sh
+MCP_TEST_REAL_IDLE=1 go test -race -v -count=1 -timeout 25m -run '^TestSubscriptionAcrossIdleLimits$' .
+```
