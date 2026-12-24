@@ -6,6 +6,7 @@ agents:
 clients:
   assistant:
     token: ${CLIENT_KEY}
+    # pathAuth: true  # Include the same token in the URL · 与 Bearer 共用令牌，需保护代理日志
     allow:
       - home/demo/hello
       - home/demo/@resources

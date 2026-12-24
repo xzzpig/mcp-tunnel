@@ -20,6 +20,8 @@ Enable Ingress and omit `paths` to serve the console at `https://<host>/` and MC
 
 ![Relay console with two connected devices](docs/images/overview.png)
 
+For [ChatGPT on the web](docs/center.md#chatgpt), optionally set `pathAuth: true` on a dedicated client to use its token in the URL after configuring HTTPS and proxy log redaction.
+
 ## Try it locally
 
 MCP Tunnel is in development. Download `mcp-tunnel-binaries` from a successful [dev build](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev). Rename the full executable for your platform (`mcp-tunnel-<os>-<arch>`) to `mcp-tunnel` and make it executable.

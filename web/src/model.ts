@@ -19,7 +19,7 @@ export type Snapshot = {
   oidc?: Record<string, string>
   agents: Record<string, Device>
   aliases?: Record<string, string>
-  clients: Record<string, { allow?: string[] }>
+  clients: Record<string, { allow?: string[]; pathAuth?: boolean }>
   groups: Record<string, { allow?: string[] }>
   users?: Rules
 }
@@ -60,6 +60,8 @@ export function parseConfig(text: string, kind: 'relay' | 'agent' | 'mcp'): Conf
       check(
         record(c) &&
           typeof c.token === 'string' &&
+          (c.pathAuth === undefined || typeof c.pathAuth === 'boolean') &&
+          (!c.pathAuth || pathTokenValid(c.token)) &&
           (!c.allow ||
             (Array.isArray(c.allow) &&
               c.allow.every((x: unknown) => typeof x === 'string' && ruleValid(x)))),
@@ -86,6 +88,15 @@ export function parseConfig(text: string, kind: 'relay' | 'agent' | 'mcp'): Conf
     )
   }
   return value
+}
+const pathTokenPattern = /^[A-Za-z0-9_-]{32,128}$/
+export function pathTokenValid(token: string) {
+  return pathTokenPattern.test(token) || /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(token)
+}
+export function pathFile(base: string, scope: string, key: string): FileResult {
+  check(/^https:\/\//i.test(base), '请先填写公网 HTTPS 网关地址')
+  check(pathTokenPattern.test(key), '请输入客户端密钥（32–128 位字母、数字、下划线或短横线）')
+  return { name: 'chatgpt-url.txt', text: base.replace(/\/+$/, '') + '/access/' + key + '/mcp' + scope }
 }
 export function yamlFile(role: string, value: Config, partial: boolean): FileResult {
   if (role === 'relay' && !partial) {
@@ -135,8 +146,11 @@ export function clientFile(
   scope: string,
   name: string,
   key: string,
+  pathAuth = false,
 ): FileResult {
-  const url = base.replace(/\/+$/, '') + '/mcp' + scope
+  const link = pathAuth ? pathFile(base, scope, key) : undefined
+  if (format === 'ChatGPT' && link) return link
+  const url = link?.text ?? base.replace(/\/+$/, '') + '/mcp' + scope
   if (format === 'Codex') {
     return {
       name: 'config.toml',
@@ -146,11 +160,11 @@ export function clientFile(
         JSON.stringify(name) +
         ']\nurl = ' +
         JSON.stringify(url) +
-        '\nbearer_token_env_var = "MCP_TUNNEL_TOKEN"\n',
+        (pathAuth ? '\n' : '\nbearer_token_env_var = "MCP_TUNNEL_TOKEN"\n'),
     }
   }
   const env = format === 'VS Code' ? '${env:MCP_TUNNEL_TOKEN}' : '${MCP_TUNNEL_TOKEN}'
-  const server = { type: 'http', url, headers: { Authorization: 'Bearer ' + (key || env) } }
+  const server = { type: 'http', url, headers: pathAuth ? undefined : { Authorization: 'Bearer ' + (key || env) } }
   const vscode = format === 'VS Code'
   return {
     name: vscode ? 'mcp.json' : '.mcp.json',

@@ -27,7 +27,7 @@ const catalog = computed(() => {
   const clients = { ...live.value.clients },
     groups = { ...live.value.groups }
   for (const [name, c] of Object.entries<Config>(relay.value?.clients || {}))
-    clients[name] = { allow: c.allow }
+    clients[name] = { allow: c.allow, pathAuth: !!c.pathAuth }
   for (const [name, allow] of Object.entries<string[]>(relay.value?.groups || {})) groups[name] = { allow }
   return {
     ...live.value,

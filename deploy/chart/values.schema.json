@@ -17,6 +17,7 @@
             "required": ["token"],
             "properties": {
               "token": {"$ref": "#/definitions/credential"},
+              "pathAuth": {"type": "boolean"},
               "allow": {"type": "array", "items": {"type": "string"}}
             },
             "additionalProperties": false

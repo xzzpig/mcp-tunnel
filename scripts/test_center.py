@@ -71,6 +71,14 @@ def test(p):
     assert rules["token"] != config["clients"]["assistant"]["token"]
     assert rules["allow"] == config["clients"]["assistant"]["allow"]
     assert json.loads(artifact(".mcp.json"))["mcpServers"]["tester"]["headers"]["Authorization"] == "Bearer " + rules["token"]
+    assert "pathAuth" not in rules
+    p.check("#pathAuth")
+    assert "chatgpt-url.txt" not in p.locator(".preview").inner_text()
+    p.get_by_label("网关地址").fill("https://gateway.example.org/")
+    generated = yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["tester"]
+    assert generated["pathAuth"] is True and generated["token"] == rules["token"]
+    assert artifact("chatgpt-url.txt") == "https://gateway.example.org/access/" + rules["token"] + "/mcp"
+    assert rules["token"] not in p.locator(".changes").inner_text()
     p.select_option("#editPolicy", "assistant")
     assert "token" not in yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["assistant"]
 
@@ -130,15 +138,36 @@ def test(p):
     assert updated["clients"]["assistant"]["token"] == config["clients"]["assistant"]["token"]
     assert updated["admin"] == config["admin"] and updated["agents"] == config["agents"]
     assert "home/demo/other" in updated["clients"]["assistant"]["allow"]
+    p.check("#pathAuth")
+    with_path = validate("relay.yaml", artifact("relay.yaml"))
+    token = config["clients"]["assistant"]["token"]
+    assert with_path["clients"]["assistant"]["token"] == token
+    load("relay", with_path)
+    p.select_option("#editPolicy", "assistant")
+    assert p.is_checked("#pathAuth")
+    p.uncheck("#pathAuth")
+    revoked = validate("relay.yaml", artifact("relay.yaml"))["clients"]["assistant"]
+    assert revoked["pathAuth"] is False and revoked["token"] == token
     task("gateway")
     p.fill('input[list="toolPaths"]', "home/demo/hello")
     p.get_by_label("对外别名").fill("greet")
     assert validate("relay.yaml", artifact("relay.yaml"))["aliases"] == {"home/demo/hello": "greet"}
     task("connect")
     for fmt, name in (("VS Code", "mcp.json"), ("Cursor", ".mcp.json"), ("Codex", "config.toml")):
-        p.locator(".columns select").last.select_option(fmt)
+        p.locator("#connectFormat").select_option(fmt)
         text = artifact(name)
         assert "MCP_TUNNEL_TOKEN" in text and config["clients"]["assistant"]["token"] not in text
+    p.locator("#connectFormat").select_option("ChatGPT")
+    p.locator(".columns select").first.select_option("/home/demo")
+    p.locator("#center").get_by_label("客户端密钥").fill(token)
+    assert token not in p.locator(".preview").inner_text()
+    assert artifact("chatgpt-url.txt") == "https://gateway.example.org/access/" + token + "/mcp/home/demo"
+    for fmt, name in [("Codex", "config.toml"), ("VS Code", "mcp.json"), ("Claude Code", ".mcp.json")]:
+        p.select_option("#connectFormat", fmt)
+        p.select_option("#connectAuth", "true")
+        text = artifact(name)
+        assert "/access/" + token + "/mcp/home/demo" in text
+        assert "Authorization" not in text and "bearer_token_env_var" not in text
     load("agent", agent)
     p.get_by_text("导入 .mcp.json", exact=True).click()
     source = {"mcpServers": {"local": {"command": "demo"}, "ignore": {"command": "other"}}}

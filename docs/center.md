@@ -19,6 +19,13 @@ The access selector and online preview each group tools by device and service. S
 
 **虚拟分组** uses the same controls. Choose a client to preview the intersection of grants and group filters. The group URL is `/mcp/groups/<name>`. Groups do not extend client permissions. The preview reflects currently available tools only.
 
+## ChatGPT
+
+1. In **客户端配置**, create a dedicated client, enter the public HTTPS base URL and select only required tools. Check **启用路径认证 · ChatGPT**.
+2. Deploy the complete Relay configuration. For `relay.patch.yaml`, merge just the supplied client fields and preserve omitted ones. Helm uses `config.clients`. Allow `/access/` and suppress or redact raw URL logs at the proxy.
+3. Paste the contents of `chatgpt-url.txt` into ChatGPT's custom MCP server URL and select **No authentication**. Keep the link out of chat and screenshots. For a scoped URL, enter the existing client token manually in **连接配置 → ChatGPT**. Relay never returns it.
+4. **连接配置** selects path authentication for ChatGPT. Other formats default to Bearer and can switch to a URL without an Authorization header. Unchecking the client option exports `pathAuth: false` for an enabled client. Rotate the shared token if the URL leaks, then redeploy and update both forms of access.
+
 ## Devices and services
 
 1. **接入新设备** creates a device key and Agent file. Enter a unique device name and an HTTPS address reachable from that device. Replace a forwarded loopback URL. Add services now or later.

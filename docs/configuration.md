@@ -51,6 +51,7 @@ aliases:
 | `admin` | string | Required. Console, management API and metrics Bearer key. |
 | `agents.<device>` | string | Device token matching Agent `token`. Empty map accepts no devices. |
 | `clients.<id>.token` | string | Required per static client. Send as `Authorization: Bearer <token>` to MCP. |
+| `clients.<id>.pathAuth` | boolean | Default `false`. Also accept the client token in the URL. When enabled, the resolved token must match `^[A-Za-z0-9_-]{32,128}$`. |
 | `clients.<id>.allow` | string[] | Allowed items. Use `[]` to deny all. Omitted grants also give no access. |
 | `groups.<id>` | string[] | Optional additional filter for a group endpoint. |
 | `aliases.<device/service/tool>` | string | Optional replacement for the original tool name before prefixing. Use exact paths. |
@@ -79,6 +80,12 @@ The last `*` matches tools only. Use separate rules for resources and prompts. Q
 | `/mcp/groups/desk` | `home__demo__greet` | Only `hello`, no resources or prompts |
 
 The `init` demo has no alias and exposes `hello`. Original tool names and aliases allow 1–128 ASCII letters, digits, underscores, dots and hyphens. Invalid originals and final names over 128 characters are omitted. Duplicate exposed tool names cause an error.
+
+## ChatGPT
+
+Set `pathAuth: true` next to the required `token` on a dedicated client. In Helm use `config.clients.<id>.pathAuth`. Generate a token with `./mcp-tunnel key` if needed. In ChatGPT, paste `https://mcp.example.org/access/<token>/mcp` with the actual token and select **No authentication**. Relay authenticates the URL. You can append `/home`, `/home/demo` or `/groups/desk` just as on the Bearer endpoint. Sending an Authorization header with this URL returns 400.
+
+**The URL contains the Bearer token.** Anyone with the link can change the suffix or use Bearer to exercise all client grants. Disable or redact [proxy URL logs](deployment.md) and limit grants. Invalid or disabled path credentials return 404. Setting `pathAuth: false` and reloading disables URL access while preserving Bearer sessions. If a link leaks, rotate `token` to revoke both methods and update all clients. In-flight calls may finish. See the [configuration center](center.md#chatgpt).
 
 ## OIDC
 

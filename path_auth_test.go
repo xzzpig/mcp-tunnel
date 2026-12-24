@@ -53,6 +53,16 @@ func TestPathAuth(t *testing.T) {
 	bearerSession := f.client(t, "")
 	reload(key)
 	probe(prefix+"/mcp", f.key, 400)
+	discover := httptest.NewRequest("POST", prefix+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`))
+	discover.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	discover.Header.Set("Mcp-Method", "server/discover")
+	discover.Header.Set("Content-Type", "application/json")
+	discover.Header.Set("Accept", "application/json, text/event-stream")
+	rec := httptest.NewRecorder()
+	f.r.handler().ServeHTTP(rec, discover)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "supportedVersions") || !strings.Contains(rec.Result().Header.Get("Cache-Control"), "no-store") {
+		t.Fatal("path discovery response must not be cached")
+	}
 	probe("/access/"+secret()+"/mcp", "", 404)
 
 	probe("/api", key, 401)

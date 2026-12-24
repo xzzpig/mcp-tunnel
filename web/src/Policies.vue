@@ -8,6 +8,8 @@ import {
   credential,
   id,
   permits,
+  pathFile,
+  pathTokenValid,
   ruleValid,
   secret,
   signedDiff,
@@ -25,6 +27,8 @@ const editing = ref(''),
   token = ref(secret()),
   rotate = ref(false)
 const format = ref('标准 MCP JSON')
+const pathAuth = ref(false)
+const enabled = computed(() => !props.group && !!props.catalog.clients[editing.value]?.pathAuth)
 const client = ref(''),
   template = ref(''),
   rules = ref<string[]>([]),
@@ -39,6 +43,7 @@ function select() {
   rules.value = [...initial.value]
   token.value = secret()
   rotate.value = false
+  pathAuth.value = enabled.value
   template.value = ''
 }
 function inherit() {
@@ -114,29 +119,37 @@ const result = computed(() => {
     if (!allow.length) changes.push('无授权，无法访问工具或资源')
     const issue = !props.group && (!editing.value || rotate.value)
     if (rotate.value) changes.push('更换密钥，旧密钥将失效')
+    if (pathAuth.value !== enabled.value)
+      changes.push(pathAuth.value ? '启用路径认证，与 Bearer 共用密钥' : '关闭路径认证，Bearer 仍可用')
+    const current = issue ? token.value : original?.[key]?.token
+    if (pathAuth.value && current)
+      check(pathTokenValid(current), '路径认证要求 32–128 位字母、数字、下划线或短横线')
     const entry = props.group
       ? allow
-      : { ...original?.[key], allow, ...(issue ? { token: credential(token.value) } : {}) }
+      : {
+          ...original?.[key],
+          allow,
+          ...(issue ? { token: credential(token.value) } : {}),
+          ...(pathAuth.value || enabled.value ? { pathAuth: pathAuth.value } : {}),
+        }
     const complete = !!props.relay && (!editing.value || Object.hasOwn(original || {}, key))
     const output = complete
       ? { ...props.relay, [field]: { ...original, [key]: entry } }
       : { [field]: { [key]: entry } }
     const files: FileResult[] = [yamlFile('relay', output, !complete)]
-    if (issue) {
-      check(props.validateURL(base.value, true), '请检查网关地址')
-      files.push(clientFile(format.value, base.value, '', key, token.value))
-    }
-    return {
-      files,
-      changes,
-      hint: props.group
-        ? '分组只过滤已有权限。客户端仍需单独授权。'
-        : issue
-          ? format.value === 'Codex'
-            ? '请将新客户端密钥设置到 MCP_TUNNEL_TOKEN。'
-            : '请将客户端文件交给对应用户。'
-          : '保留原 token，仅替换 allow 列表。',
-    }
+    if (issue) check(props.validateURL(base.value, true), '请检查网关地址')
+    if (issue) files.push(clientFile(format.value, base.value, '', key, token.value))
+    const link = issue && pathAuth.value && /^https:\/\//i.test(base.value)
+    if (link) files.push(pathFile(base.value, '', token.value))
+    let hint = '保留现有密钥，仅更新授权列表。'
+    if (props.group) hint = '分组只过滤已有权限。客户端仍需单独授权。'
+    else if (link) hint = '部署后，选择「无需身份验证」并粘贴 chatgpt-url.txt 中的完整地址。'
+    else if (pathAuth.value) hint = '部署后，在「连接配置」填写 HTTPS 网关地址与客户端密钥，生成路径链接。'
+    else if (enabled.value) hint = '关闭路径认证不会撤销 Bearer。如链接泄露，请同时轮换密钥。'
+    else if (issue) hint = format.value === 'Codex'
+      ? '请将新客户端密钥设置到 MCP_TUNNEL_TOKEN。'
+      : '请将客户端文件交给对应用户。'
+    return { files, changes, hint }
   } catch (e) {
     return (e as Error).message
   }
@@ -186,6 +199,12 @@ watch(rotate, () => (token.value = secret()))
             </button>
           </div></label
         >
+      </template>
+      <template v-if="!group">
+        <label class="row"><input type="checkbox" id="pathAuth" v-model="pathAuth" />启用路径认证 · ChatGPT</label>
+        <small v-if="enabled || pathAuth" class="warn">
+          链接包含 Bearer 密钥，拥有此客户端的全部权限。请使用 HTTPS、最小授权并关闭代理原始 URL 日志。链接泄露时请轮换密钥。
+        </small>
       </template>
       <label
         >复制权限<select id="copyPolicy" v-model="template" @change="inherit">

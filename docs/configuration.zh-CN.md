@@ -51,6 +51,7 @@ aliases:
 | `admin` | 字符串 | 必填。用于管理台、管理 API 和指标的 Bearer 密钥。 |
 | `agents.<device>` | 字符串 | 设备密钥，须与 Agent 的 `token` 一致。未配置时不接受设备连接。 |
 | `clients.<id>.token` | 字符串 | 每个静态客户端必填。调用 MCP 时发送 `Authorization: Bearer <token>`。 |
+| `clients.<id>.pathAuth` | 布尔值 | 默认 `false`。开启后也接受 URL 中的客户端令牌，环境变量展开后的令牌须符合 `^[A-Za-z0-9_-]{32,128}$`。 |
 | `clients.<id>.allow` | 字符串数组 | 允许访问的项目。建议显式设置，空数组或省略时均无权限。 |
 | `groups.<id>` | 字符串数组 | 可选。仅用于对应分组入口的附加过滤条件。 |
 | `aliases.<device/service/tool>` | 字符串 | 可选。使用精确路径，在添加命名空间前替换原始工具名。 |
@@ -79,6 +80,12 @@ aliases:
 | `/mcp/groups/desk` | `home__demo__greet` | 仅 `hello`，不含资源或提示词 |
 
 `init` 演示没有别名，工具名为 `hello`。工具原名和别名仅支持 1 至 128 个 ASCII 字母、数字、下划线、点或短横线。原名无效或最终名称超过 128 个字符时工具会被跳过。对外名称冲突会报错。
+
+## ChatGPT
+
+在专用客户端必填的 `token` 旁设置 `pathAuth: true`。Helm 对应 `config.clients.<id>.pathAuth`。需要新令牌时可运行 `./mcp-tunnel key`。将 `https://mcp.example.org/access/<token>/mcp` 中的占位符换成实际令牌，填入 ChatGPT 服务器 URL，选择「无需身份验证」。Relay 会验证路径中的令牌。与 Bearer 入口一样，可追加 `/home`、`/home/demo` 或 `/groups/desk`。同时发送 Authorization 头会返回 400。
+
+**链接包含 Bearer 令牌。** 持有链接的人可修改后缀或直接使用 Bearer，行使该客户端的全部权限。请按最小权限授权，并配置[代理日志脱敏](deployment.md)。无效或关闭的路径认证返回 404。设置 `pathAuth: false` 并重载后，已有 Bearer 会话继续有效。链接泄露时请轮换 `token`，使两种方式的旧凭据同时失效，并更新所有使用方。已发出的请求可能继续执行。详见[配置中心](center.zh-CN.md#chatgpt)。
 
 ## OIDC
 

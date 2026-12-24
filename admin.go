@@ -336,6 +336,29 @@ func (d *device) control(ctx context.Context, names []string, op string) control
 	return report
 }
 
+// The SDK sets its own cache policy after authentication, including for SSE.
+type pathResponse struct {
+	http.ResponseWriter
+	sent bool
+}
+
+func (w *pathResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *pathResponse) WriteHeader(status int) {
+	if !w.sent {
+		w.Header().Set("Cache-Control", "no-store, no-transform")
+		w.sent = true
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *pathResponse) Write(p []byte) (int, error) {
+	if !w.sent {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 func (r *Relay) handler() http.Handler {
 	m := http.NewServeMux()
 	for _, path := range []string{"/mcp", "/mcp/{device}", "/mcp/{device}/{service}"} {
@@ -389,6 +412,7 @@ func (r *Relay) handler() http.Handler {
 			q.URL.Path = "/" + route
 			q.RequestURI = q.URL.RequestURI()
 			q.SetPathValue("pathDigest", digest(raw))
+			w = &pathResponse{ResponseWriter: w}
 		}
 		m.ServeHTTP(w, q)
 	})

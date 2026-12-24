@@ -45,6 +45,12 @@ assert pod["spec"]["volumes"][0]["secret"]["secretName"] == "test-relay"
 assert pod["spec"]["containers"][0]["volumeMounts"] == [
     {"name": "config", "mountPath": "/config", "readOnly": True}
 ]
+client = values["config"]["clients"]["assistant"]
+client["pathAuth"] = "true"
+render(values, "pathAuth")
+for enabled in (True, False):
+    client["pathAuth"] = enabled
+    assert relay(render(values)) == values["config"]
 del values["config"]["listen"]
 values["config"]["admin"] = secrets.token_hex(32)
 updated = render(values)

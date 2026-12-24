@@ -8,6 +8,10 @@ Use HTTPS and forward WebSocket upgrades on /ws/. Preserve Authorization, Mcp-Se
 
 公网使用 HTTPS，透传认证头并允许 /ws/ 的 WebSocket 升级。禁止缓存流式响应。设备密钥丢失时请在两端更换。避免两个 Agent 同时使用同一设备名。修改权限会关闭已有客户端会话，请重新连接。
 
+Before enabling path authentication, forward `/access` without rewriting the path and preserve `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` and `MCP-Protocol-Version`. Disable caching and redact or disable raw URL logging in access logs, error logs, tracing, CDN and Ingress. Relay cannot redact upstream logs. Use a dedicated client with minimal grants. If your proxy cannot keep URLs private, leave path authentication off.
+
+启用路径认证前，请原样转发 `/access`，保留上述 MCP 请求头。关闭缓存，检查 Ingress、CDN、访问日志、错误日志和链路追踪，禁止记录原始 URL 或将令牌脱敏。Relay 无法清理代理侧日志。使用最小权限的独立客户端。若无法保护链接，请保持关闭。
+
 ## Test the dev image · 测试开发镜像
 
 For a new deployment, use this command to open the generator at http://127.0.0.1:3000/ with a temporary admin key. Select **本地生成配置** and download the files. Stop the temporary container with Ctrl+C.
@@ -207,6 +211,7 @@ ingress:
     - host: mcp.example.org
       paths:
         - path: /mcp
+        # - path: /access  # Optional path authentication · 可选路径认证
         - path: /ws
         - path: /.well-known
   tls:

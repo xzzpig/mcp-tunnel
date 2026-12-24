@@ -58,9 +58,15 @@ The JSON response includes `action`, `success` and a `results` map keyed by serv
 
 ## Protocol negotiation · 协议协商
 
-The stateful Relay targets `2025-11-25`. The Go SDK client requesting `2026-07-28` falls back to this baseline. Native stateless `2026-07-28` subscriptions are outside the current scope.
+Relay uses the same protocol handling for static Bearer, OIDC and opt-in path authentication. The admin API shows only the `pathAuth` flag and grants for each static client. Audit entries use `path:<client>`, `key:<client>` or `oidc:<subject>`. Sessions are isolated by identity, authentication method and endpoint.
 
-有状态 Relay 以 `2025-11-25` 为支持基线。请求 `2026-07-28` 的 Go SDK 客户端会回退到该版本。当前未实现新版无状态订阅。
+- `2025-11-25` uses `initialize`, a session ID and SSE for notifications.
+- `2026-07-28` uses `server/discover` and request-scoped POSTs. Keep the `MCP-Protocol-Version` header on each request. Each `subscriptions/listen` stream lasts until cancellation or disconnect. Wait for acknowledgement before expecting events. Use the earlier version for tools that depend on state across calls.
+
+静态 Bearer、OIDC 和可选的路径认证共用同一套协议处理。管理 API 仅返回静态客户端授权和 `pathAuth` 开关。审计以 `path:<客户端名>`、`key:<客户端名>` 或 `oidc:<主体>` 区分身份。不同身份、认证方式和入口之间隔离会话。
+
+- `2025-11-25` 使用 `initialize`、会话 ID 和 SSE 通知。
+- `2026-07-28` 使用 `server/discover`，每次 POST 都有独立会话，请保留每个请求的 `MCP-Protocol-Version` 头。`subscriptions/listen` 以流的形式持续到取消或断开，收到确认后再等待事件。需要跨调用保留状态的工具请使用前一版本。
 
 ## Sessions and recovery · 会话与恢复
 

@@ -20,6 +20,8 @@
 
 ![管理台显示两台在线设备和各自的服务](docs/images/overview.png)
 
+使用 [ChatGPT 网页版](docs/center.zh-CN.md#chatgpt) 时，可为专用客户端设置 `pathAuth: true`，用现有客户端令牌生成接入链接。请先配置 HTTPS 和代理日志脱敏。
+
 ## 本机体验
 
 项目处于开发阶段。从成功的 [dev 构建](https://github.com/xzzpig/mcp-tunnel/actions/workflows/ci.yaml?query=branch%3Adev) 下载 `mcp-tunnel-binaries`，选择对应平台的完整版 `mcp-tunnel-<os>-<arch>`，重命名为 `mcp-tunnel` 并赋予执行权限。
