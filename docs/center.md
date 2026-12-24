@@ -2,9 +2,9 @@
 
 [Home](../README.md) · [简体中文](center.zh-CN.md) · [Configuration](configuration.md) · [Deployment](deployment.md)
 
-Open **配置中心** in the console sidebar. Signed-in users start with the current catalog, grants, groups and aliases. Use **同步目录** to refresh. The login page also offers a local mode for manual input and file imports. For a first deployment, **初始化网关** generates matching Relay, Agent and client files.
+Open **配置中心** in the console sidebar. Signed-in users start with the current catalog, grants, groups and aliases. Use **同步目录** to refresh. On the login page, **配置中心** opens local mode. Without imported files, **网关设置** defaults to **首次部署**. Configure a device, a client and at least one service to export matching `relay.yaml`, `agent.yaml` and `.mcp.json` files. See [first deployment](quickstart.md#connect-a-private-device). To prepare a partial change instead, select **编辑网关配置片段**. Signing in or importing a file hides first deployment.
 
-The center only reads Relay state. Imported files and new credentials stay in the page. Switching tasks keeps the forms, but each task exports its own change. Leaving, refreshing, starting initialization or importing resets drafts. For successive edits, export the updated file and import it as the next baseline.
+The center only reads Relay state. Imported files and new credentials stay in the page. Switching tasks keeps the forms, but each task exports its own change. Leaving, refreshing, importing or clearing an import resets drafts. For successive edits, export the updated file and import it as the next baseline.
 
 ## Client configuration
 

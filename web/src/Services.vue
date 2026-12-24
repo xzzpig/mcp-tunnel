@@ -4,10 +4,12 @@ import Pairs from './Pairs.vue'
 import Preview from './Preview.vue'
 import {
   check,
+  clientFile,
   credential,
   id,
   parseConfig,
   record,
+  ruleValid,
   secret,
   serviceId,
   yamlFile,
@@ -18,6 +20,7 @@ import {
 } from './model'
 const props = defineProps<{
   creating: boolean
+  firstDeploy?: boolean
   agent?: Config
   relay?: Config
   catalog: Snapshot
@@ -26,7 +29,12 @@ const props = defineProps<{
 }>()
 const base = defineModel<string>('base', { required: true }),
   tracking = defineModel<boolean>('tracking')
-const device = ref(props.creating ? '' : props.agent?.name || Object.keys(props.catalog.agents)[0] || '')
+const device = ref(
+  props.creating ? (props.firstDeploy ? 'home' : '') : props.agent?.name || Object.keys(props.catalog.agents)[0] || '',
+)
+const client = ref('assistant')
+const adminKey = ref(secret())
+const clientKey = ref(secret())
 const token = ref(secret()),
   source = ref(''),
   picked = ref<string[]>([]),
@@ -50,6 +58,11 @@ async function read(event: Event) {
 }
 const blank = () => ({
   name: '',
+  path: './.mcp.json',
+  prefix: '',
+  tools: '',
+  resources: false,
+  prompts: false,
   type: 'http',
   url: '',
   command: '',
@@ -117,9 +130,10 @@ const result = computed(() => {
   try {
     const d = device.value
     check(id.test(d) && d !== 'groups', '请输入有效设备名称，groups 是保留名')
+    const address = props.validateURL(base.value, true)
     if (props.creating) {
       check(!known.has(d), '此设备已配置，请选择「添加服务」')
-      check(props.validateURL(base.value, true), '请检查网关地址')
+      check(address, '请检查网关地址')
       credential(token.value)
     }
     const changes: string[] = []
@@ -127,6 +141,7 @@ const result = computed(() => {
       ...(props.creating ? [] : registered.value),
       ...Object.keys(existing.value?.mcpServers || {}),
     ])
+    const allow: string[] = []
     const inline: Config = {}
     const include: Config[] = []
     function reserve(n: string) {
@@ -136,8 +151,25 @@ const result = computed(() => {
       changes.push('+ ' + d + '/' + n)
     }
     for (const s of services.value) {
-      if (!s.name && !s.url && !s.command) continue
-      reserve(s.name)
+      if (!s.name && !s.url && !s.command && !s.tools && !s.resources && !s.prompts && s.type !== 'include') continue
+      const name = s.type === 'include' ? s.prefix + s.name : s.name
+      reserve(name)
+      if (props.firstDeploy) {
+        const grants = new Set(s.tools.split(',').map((t) => t.trim()).filter(Boolean))
+        if (s.resources) grants.add('@resources')
+        if (s.prompts) grants.add('@prompts')
+        check(grants.size, '请为 ' + name + ' 指定工具或勾选资源、提示词')
+        for (const t of grants) {
+          const rule = [d, name, t].join('/')
+          check(ruleValid(rule), '请检查工具名 · ' + name)
+          allow.push(rule)
+        }
+      }
+      if (s.type === 'include') {
+        check(s.path && s.name, '请填写 Agent 文件路径和原服务名')
+        include.push({ path: s.path, only: [s.name], ...(s.prefix ? { prefix: s.prefix } : {}) })
+        continue
+      }
       const def: Config = { type: s.type }
       if (s.type === 'stdio') {
         def.command = s.command
@@ -178,19 +210,34 @@ const result = computed(() => {
       }
     }
     const files: FileResult[] = []
-    if (props.creating) {
+    if (props.firstDeploy) {
+      check(allow.length, '请配置至少一个服务及其访问权限')
+      check(id.test(client.value), '请输入有效的客户端名称')
+      const relay = {
+        listen: '0.0.0.0:3000',
+        admin: credential(adminKey.value),
+        agents: { [d]: token.value },
+        clients: { [client.value]: { token: credential(clientKey.value), allow } },
+      }
+      files.push(yamlFile('relay', relay, false))
+      changes.unshift('设备 · ' + d, '客户端 · ' + client.value)
+    } else if (props.creating) {
       const agents = { ...props.relay?.agents, [d]: token.value }
       if (!current.value) files.push(yamlFile('relay', { ...props.relay, agents }, !props.relay))
       changes.unshift('+ 设备 · ' + d)
     }
     const conf: Config = props.creating
-      ? { name: d, relay: base.value, token: token.value }
+      ? { name: d, relay: address, token: token.value }
       : { ...existing.value }
     if (Object.keys(inline).length) conf.mcpServers = { ...conf.mcpServers, ...inline }
     if (include.length) conf.include = [...(conf.include || []), ...include]
     if (props.creating) conf.mcpServers ??= {}
     check(changes.length, '填写服务信息或导入 .mcp.json')
     files.push(yamlFile('agent', conf, !props.creating && !existing.value))
+    if (props.firstDeploy && address) {
+      files.push(clientFile('标准 MCP JSON', address, '', d, clientKey.value))
+      return { files, changes, hint: '先部署 Relay，再启动 Agent。只将 .mcp.json 交给客户端，切勿覆盖 Agent 引用的源文件。' }
+    }
     return {
       files,
       changes,
@@ -209,11 +256,24 @@ const result = computed(() => {
 <template>
   <div class="columns">
     <div class="panel stack">
-      <h2>{{ creating ? '接入新设备' : '为设备添加服务' }}</h2>
+      <h2>{{ firstDeploy ? '首次部署' : creating ? '接入新设备' : '为设备添加服务' }}</h2>
+      <template v-if="firstDeploy">
+        <small>Relay 监听 0.0.0.0:3000。请限制访问范围，并填写设备与客户端都能访问的地址。</small>
+        <label>客户端名称<input v-model.trim="client" /></label>
+      </template>
       <template v-if="creating">
         <label>设备名称<input v-model.trim="device" id="newDevice" placeholder="windows-home" /></label>
         <label>Relay 地址<input v-model.trim="base" /></label>
-        <label
+        <details v-if="firstDeploy" class="branch">
+          <summary>管理、设备和客户端密钥</summary>
+          <div class="stack">
+            <small>已在本地随机生成，可替换为各不相同的密钥，每把至少 32 字节。</small>
+            <label>管理密钥<input type="password" autocomplete="off" v-model.trim="adminKey" /></label>
+            <label>设备密钥<input type="password" autocomplete="off" v-model.trim="token" /></label>
+            <label>客户端密钥<input type="password" autocomplete="off" v-model.trim="clientKey" /></label>
+          </div>
+        </details>
+        <label v-else
           >设备密钥
           <div class="row pair">
             <input v-model.trim="token" type="password" autocomplete="off" /><button
@@ -240,7 +300,7 @@ const result = computed(() => {
         <h3>服务配置</h3>
         <button class="small push" @click="services.push(blank())">＋ 添加服务</button>
       </div>
-      <small>留空可稍后添加，或在下方导入 .mcp.json。</small>
+      <small v-if="!firstDeploy">留空可稍后添加，或在下方导入 .mcp.json。</small>
       <div v-for="(s, i) in services" :key="i" class="branch stack">
         <div class="row">
           <strong>服务 {{ i + 1 }}</strong
@@ -253,10 +313,16 @@ const result = computed(() => {
               <option value="http">Streamable HTTP</option>
               <option value="sse">SSE</option>
               <option value="stdio">stdio</option>
+              <option v-if="firstDeploy" value="include">引用 .mcp.json</option>
             </select></label
           >
         </div>
-        <template v-if="s.type === 'stdio'">
+        <template v-if="s.type === 'include'">
+          <label>Agent 文件路径<input v-model.trim="s.path" /></label>
+          <label>服务名前缀<input v-model.trim="s.prefix" /></label>
+          <small>服务名填写文件中的原名。仅引用可信文件，stdio 服务可执行本地命令。</small>
+        </template>
+        <template v-else-if="s.type === 'stdio'">
           <label>命令<input v-model.trim="s.command" placeholder="npx" /></label>
           <Pairs v-model="s.args" title="参数" single />
           <label>工作目录<input v-model="s.cwd" placeholder="可选" /></label>
@@ -266,7 +332,14 @@ const result = computed(() => {
           <label>服务地址<input v-model.trim="s.url" placeholder="http://127.0.0.1:8000/mcp" /></label>
           <Pairs v-model="s.headers" title="请求头" />
         </template>
-        <details>
+        <template v-if="firstDeploy">
+          <label>允许的工具（逗号分隔，* 表示全部工具）<input v-model="s.tools" placeholder="hello, search" /></label>
+          <div class="row">
+            <label class="check"><input type="checkbox" v-model="s.resources" />资源</label>
+            <label class="check"><input type="checkbox" v-model="s.prompts" />提示词</label>
+          </div>
+        </template>
+        <details v-if="s.type !== 'include'">
           <summary>超时、并发与回调</summary>
           <div class="fields">
             <label>超时<input v-model.trim="s.timeout" placeholder="2m" /></label
@@ -277,7 +350,7 @@ const result = computed(() => {
           >
         </details>
       </div>
-      <details class="branch">
+      <details v-if="!firstDeploy" class="branch">
         <summary>导入 .mcp.json</summary>
         <div class="stack">
           <input type="file" @change="read" />
@@ -305,10 +378,15 @@ const result = computed(() => {
       <Preview :result="result" />
       <div class="panel stack">
         <h3>接入检查</h3>
+        <template v-if="firstDeploy">
+          <strong>Relay 独立版 · Linux / macOS</strong>
+          <pre>./mcp-tunnel-relay validate -config relay.yaml
+./mcp-tunnel-relay -config relay.yaml</pre>
+        </template>
         <label v-if="online" class="check"
           ><input type="checkbox" v-model="tracking" />每 5 秒检查设备连接</label
         >
-        <p>
+        <p v-if="online">
           {{
             !current
               ? '等待设备注册'

@@ -51,7 +51,7 @@ jobs:
           ./scripts/build.sh all --skip-generate
           (cd bin && test "$(wc -l < SHA256SUMS)" -eq 14 && sha256sum -c SHA256SUMS)
           MCP_TUNNEL_BIN_DIR=bin go test -count=1 -run '^TestBuildModes$' ./...
-      - name: Test Helm values, configuration generator and batch controls
+      - name: Test Helm values, configuration center and batch controls
         env:
           URL_PARITY: ${{ inputs.url_parity }}
         run: |

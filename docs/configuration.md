@@ -8,7 +8,7 @@
 
 Use a separate file for each process. Supply one YAML document or JSON object with case-sensitive field names. Unknown fields, duplicate YAML keys and extra documents fail validation. The [JSON Schema](../examples/config.schema.json) helps editors. Always validate with the binary before deployment.
 
-Run `./mcp-tunnel key` separately for each credential. It prints 64 random hexadecimal characters. The Relay requires distinct admin, device and client keys of at least 32 bytes each. Treat all configuration files and generator downloads as secrets.
+Run `./mcp-tunnel key` separately for each credential. It prints 64 random hexadecimal characters. The Relay requires distinct admin, device and client keys of at least 32 bytes each. Treat all configuration files and configuration center downloads as secrets.
 
 ```sh
 export ADMIN_KEY="$(./mcp-tunnel key)"

@@ -87,9 +87,9 @@ Go 和 Chromium 共用同一份 URL 样例，分别验证 Relay 地址和 HTTP�
 
 ### Browser and Go URL comparison / 浏览器与 Go URL 差异测试
 
-Normal CI runs the fixed fixtures. Use `--url-parity` locally or enable `url_parity` in a manual workflow run to also run `check_url_parity`. GitHub enables manual runs once the workflow exists on the default branch. The comparison combines schemes, credentials, DNS and IP hosts, ports, paths, queries and fragments in a deterministic order. Chromium runs the generator's `httpAddress` function. The compiled CLI independently validates the original input in a temporary Agent config for each mode. A mismatch reports the mode, URL and both decisions. Use synthetic credentials only. Add a fixed fixture with an explicit expectation for each regression so a shared mistake cannot silently pass.
+Normal CI runs the fixed fixtures. Use `--url-parity` locally or enable `url_parity` in a manual workflow run to also run `check_url_parity`. GitHub enables manual runs once the workflow exists on the default branch. The comparison combines schemes, credentials, DNS and IP hosts, ports, paths, queries and fragments in a deterministic order. Chromium runs the configuration center's `httpAddress` function. The compiled CLI independently validates the original input in a temporary Agent config for each mode. A mismatch reports the mode, URL and both decisions. Use synthetic credentials only. Add a fixed fixture with an explicit expectation for each regression so a shared mistake cannot silently pass.
 
-常规 CI 保留固定样例。需要扩展测试时，在本地加 `--url-parity`，或在手动运行工作流时勾选 `url_parity`。GitHub 手动入口需要默认分支已有该工作流。`check_url_parity` 按固定顺序组合协议、认证信息、域名与 IP、端口、路径、查询参数和片段。Chromium 执行生成器的 `httpAddress`，编译出的 CLI 在三种模式下分别校验原始输入。结果不同时会列出模式、URL 和两侧判断，请只使用虚构凭据。修复差异后，另加带有明确预期的固定样例，避免两端同时出错而未被发现。
+常规 CI 保留固定样例。需要扩展测试时，在本地加 `--url-parity`，或在手动运行工作流时勾选 `url_parity`。GitHub 手动入口需要默认分支已有该工作流。`check_url_parity` 按固定顺序组合协议、认证信息、域名与 IP、端口、路径、查询参数和片段。Chromium 执行配置中心的 `httpAddress`，编译出的 CLI 在三种模式下分别校验原始输入。结果不同时会列出模式、URL 和两侧判断，请只使用虚构凭据。修复差异后，另加带有明确预期的固定样例，避免两端同时出错而未被发现。
 
 ```sh
 python scripts/test_console.py ./mcp-tunnel --url-parity

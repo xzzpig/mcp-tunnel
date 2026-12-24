@@ -45,6 +45,74 @@ def test(p):
 
     p.goto(url)
     p.click("#offlineCenter")
+    center = p.locator("#center")
+    assert p.locator("#offlineCenter").inner_text().strip() == "配置中心"
+    assert p.input_value("#gatewayMode") == "true"
+    assert not center.locator(".artifact").count()
+    assert center.get_by_label("Relay 地址").input_value() == url
+    center.get_by_label("服务名", exact=True).fill("demo")
+    center.get_by_label("服务地址").fill("https://example.org/mcp")
+    center.get_by_label("资源", exact=True).check()
+    center.get_by_text("添加请求头").click()
+    p.fill('[aria-label="请求头1"]', "X-Test")
+    p.fill('[aria-label="请求头值1"]', "ok")
+    relay = validate("relay.yaml", artifact("relay.yaml"))
+    assert len({relay["admin"], relay["agents"]["home"], relay["clients"]["assistant"]["token"]}) == 3
+    center.get_by_text("管理、设备和客户端密钥", exact=True).click()
+    for role, char in [("管理", "a"), ("设备", "b"), ("客户端", "b")]:
+        center.get_by_label(role + "密钥", exact=True).fill(char * 32)
+    assert "不能重复" in p.inner_text(".preview") and not p.locator(".artifact").count()
+    center.get_by_label("客户端密钥", exact=True).fill("c"*32)
+    center.get_by_role("button", name="＋ 添加服务").click()
+    second = center.locator(".branch").filter(has_text="服务 2")
+    second.get_by_label("服务名", exact=True).fill("demo")
+    assert "重名" in p.inner_text(".preview")
+    second.get_by_label("服务名", exact=True).fill("office")
+    second.get_by_label("接入方式").select_option("stdio")
+    second.get_by_label("命令", exact=True).fill("example")
+    second.get_by_text("添加参数").click()
+    second.get_by_label("参数1").fill("hello world")
+    second.get_by_text("添加环境变量").click()
+    second.get_by_label("环境变量1").fill("MODE")
+    second.get_by_label("环境变量值1").fill("local")
+    second.get_by_label("提示词", exact=True).check()
+    center.get_by_role("button", name="＋ 添加服务").click()
+    third = center.locator(".branch").filter(has_text="服务 3")
+    third.get_by_label("接入方式").select_option("include")
+    third.get_by_label("服务名", exact=True).fill("_demo")
+    third.get_by_label("服务名前缀").fill("work")
+    third.get_by_label("允许的工具").fill("hello,hello")
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"_demo": {"command": "example"}}}))
+    relay = validate("relay.yaml", artifact("relay.yaml"))
+    agent = validate("agent.yaml", artifact("agent.yaml"))
+    client = json.loads(artifact(".mcp.json"))["mcpServers"]["home"]
+    assert relay["clients"]["assistant"]["allow"] == ["home/demo/@resources", "home/office/@prompts",
+                                                        "home/work_demo/hello"]
+    assert relay["admin"] == "a"*32 and agent["token"] == relay["agents"]["home"] == "b"*32
+    assert relay["clients"]["assistant"]["token"] == "c"*32
+    assert client == {"type": "http", "url": url + "/mcp", "headers": {"Authorization": "Bearer " + "c"*32}}
+    assert agent["mcpServers"]["demo"]["headers"] == {"X-Test": "ok"}
+    assert agent["mcpServers"]["office"]["env"] == {"MODE": "local"}
+    assert agent["mcpServers"]["office"]["args"] == ["hello world"]
+    assert agent["include"] == [{"path": "./.mcp.json", "only": ["_demo"], "prefix": "work"}]
+    assert "a"*32 not in artifact("agent.yaml") and "c"*32 not in artifact("agent.yaml")
+    p.set_viewport_size({"width": 390, "height": 844})
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    p.set_viewport_size({"width": 1280, "height": 800})
+    p.select_option("#gatewayMode", "false")
+    p.wait_for_selector("#setting")
+    p.select_option("#gatewayMode", "true")
+    assert validate("relay.yaml", artifact("relay.yaml")) == relay
+    p.fill("#newDevice", "office")
+    assert not p.locator(".preview pre").count()
+    assert "office" in validate("relay.yaml", artifact("relay.yaml"))["agents"]
+    load("relay", relay)
+    assert not p.locator("#gatewayMode").count()
+    p.wait_for_selector("#setting")
+    p.get_by_text("返回登录").click()
+    p.click("#offlineCenter")
+    assert not center.locator(".artifact").count()
+    task("device")
     p.fill("#newDevice", "laptop")
     commands = p.locator("#center .panel").filter(has_text="接入检查").last
     for command in ("./mcp-tunnel-agent validate -config agent.yaml", "./mcp-tunnel-agent -config agent.yaml",
@@ -155,6 +223,7 @@ def test(p):
     revoked = validate("relay.yaml", artifact("relay.yaml"))["clients"]["assistant"]
     assert revoked["pathAuth"] is False and revoked["token"] == token
     task("gateway")
+    assert not p.locator("#gatewayMode").count()
     p.fill('input[list="toolPaths"]', "home/demo/hello")
     p.get_by_label("对外别名").fill("greet")
     assert validate("relay.yaml", artifact("relay.yaml"))["aliases"] == {"home/demo/hello": "greet"}

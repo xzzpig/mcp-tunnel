@@ -14,9 +14,9 @@ Before enabling path authentication, forward `/access` without rewriting the pat
 
 ## Test the dev image · 测试开发镜像
 
-For a new deployment, use this command to open the generator at http://127.0.0.1:3000/ with a temporary admin key. Select **本地生成配置** and download the files. Stop the temporary container with Ctrl+C.
+For a new deployment, use this command to open the configuration center at http://127.0.0.1:3000/ with a temporary admin key. Select **配置中心 → 网关设置 → 首次部署** on the login page and download the three files. Stop the temporary container with Ctrl+C.
 
-首次使用可运行下面的临时容器，打开管理台点击「本地生成配置」，下载配置后按 Ctrl+C 停止。正式部署使用生成文件中的管理密钥。
+首次使用可运行下面的临时容器，在登录页进入「配置中心 → 网关设置 → 首次部署」，下载三份文件后按 Ctrl+C 停止。正式部署使用生成文件中的管理密钥。
 
 ```sh
 docker pull ghcr.io/xzzpig/mcp-tunnel:dev

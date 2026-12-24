@@ -9,5 +9,5 @@ First standalone development snapshot of MCP Tunnel.
 - Optional standalone Agent builds for all six targets and standalone Relay builds with the console for Linux amd64 and arm64.
 - One native executable for the Relay, Agent and local demo on Linux, macOS and Windows.
 - Outbound WebSocket connections, scoped MCP endpoints, client grants, aliases and virtual groups.
-- Embedded management console, browser-local YAML generator, read-only Relay, automatic config reload and Prometheus metrics.
+- Embedded management console, browser-local configuration center with first deployment, read-only Relay, automatic config reload and Prometheus metrics.
 - Streamable HTTP, legacy SSE and stdio upstreams with tool, prompt and resource support.

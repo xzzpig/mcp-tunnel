@@ -31,11 +31,7 @@ label{display:block;font-weight:550;font-size:13px}
 #access{padding:60px 12%;align-self:center}
 #login p{margin:8px 0 28px}#key{padding:13px}#login button{width:100%;margin-top:20px;padding:12px;font-size:15px}
 #access hr{border:0;border-top:1px solid var(--line);margin:30px 0 22px}
-#access #generate{width:100%;padding:14px;gap:12px;text-align:left;justify-content:flex-start;background:#f7f9ff;border:1px solid #e3e8f8;color:var(--accent)}
-#access #generate:hover{background:#eef1ff}
-#access #generate:after{content:"→";margin-left:auto;font-size:19px}
-#generate small{display:block;font-weight:400;font-size:12px}
-#loginError,#error,#draftError,.danger{color:#b83243}
+#loginError,#error,.danger{color:#b83243}
 [role=alert]:not(:empty),#notice:not(:empty){padding:9px 13px;border-radius:8px;background:#fff0f0;margin:12px 0;overflow-wrap:anywhere}
 #notice:not(:empty){background:#ddf6ec;color:#11664f}
 aside{position:fixed;inset:0 auto 0 0;width:225px;background:var(--night);display:flex;flex-direction:column;padding:30px 17px;color:#ced8ef;overflow:auto}
@@ -45,7 +41,7 @@ aside button:hover{background:#ffffff10}nav .on{color:white;background:#354989}
 aside footer{margin-top:auto;padding:18px 8px 0;border-top:1px solid #ffffff20}
 aside small{color:#a3b3d5}#logout{padding:8px 0;width:100%}
 main{margin-left:225px;padding:36px clamp(20px,4vw,70px);max-width:1600px}
-header{margin-bottom:26px}#stamp{font-size:12px}#actions #generate small{display:none}
+header{margin-bottom:26px}#stamp{font-size:12px}
 .panel,article{background:white;border:1px solid #e2e7f0;box-shadow:0 3px 8px #17234204;border-radius:15px;padding:22px}
 #stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
 article{position:relative;padding:19px 21px}article b{font-size:28px;display:block;font-variant-numeric:tabular-nums;margin-top:6px}
@@ -57,7 +53,7 @@ article:nth-child(4) .icon{background:#ffefeb;color:#c75741}
 #commands{margin-bottom:18px}#commands>button{margin-left:10px}
 #body{padding:0;overflow:hidden}#body>.row:first-child{padding:18px 23px}
 .item{border-top:1px solid #e8ecf4;padding:15px 23px;overflow-wrap:anywhere}
-.item>*{min-width:0}.item button,#files button{font-size:13px;padding:5px 11px}
+.item>*{min-width:0}.item button{font-size:13px;padding:5px 11px}
 .service{padding-left:44px;background:#fbfcff}.service code:before{content:"└";color:#96a3c1;margin-right:10px}
 .pill{display:inline-flex;align-items:center;gap:6px;color:#08745a;background:#dff7ee;padding:3px 10px;border-radius:20px;font-size:12px}
 .pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -66,22 +62,6 @@ code,pre,textarea{font:13px/1.65 ui-monospace,Consolas,monospace;overflow-wrap:a
 pre{background:#f3f6fc;border-radius:9px;padding:15px}
 #body>p{text-align:center;padding:52px 0}
 main>small{display:block;margin-top:18px}#search{width:190px;margin:0 0 0 auto;padding:7px 12px}
-dialog{width:min(1060px,96vw);max-width:96vw;max-height:94dvh;border:0;border-radius:18px;padding:0;color:inherit;box-shadow:0 25px 80px #0c1f4833}
-dialog::backdrop{background:#0b183a88;backdrop-filter:blur(4px)}
-dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line);padding:16px 26px;margin:0}
-#workbench{display:grid;grid-template-columns:1.05fr 1fr}
-#draft,#preview{padding:22px 26px;min-width:0}
-#draft{display:grid;gap:14px;align-content:start}#draft .row>label:not(.check){flex:1;min-width:110px}
-#draft h3{display:flex;align-items:center;gap:9px}#draft h3 span{color:var(--accent);font:600 12px monospace;background:#edf1ff;padding:4px 7px;border-radius:6px}
-#draft details label,#draft details small{display:block;margin-top:9px}#draft details{font-size:13px}
-#draft summary{color:var(--accent)}#draftError:empty{display:none}
-#preview{background:#f5f7fc;border-left:1px solid var(--line)}
-#preview>p{font-size:13px;margin-top:7px}
-#files .row,#empty>div{margin-top:18px}#files textarea{resize:vertical;color:#e6ecff;background:var(--night);padding:14px;border:0}
-#empty .row{border-radius:11px;background:white;border:1px solid var(--line);padding:16px}
-#empty small{display:block}#files pre{background:white;border:1px solid var(--line)}
-#saved:empty{display:none}#saved .row{padding:7px 10px;background:#f3f6ff;border-radius:8px;margin-top:5px}
-#saved button{padding:3px 8px}
 @media(max-width:980px){
  aside{position:static;width:auto;padding:14px 18px 0;display:grid;grid-template-columns:1fr auto}
  nav{display:flex;overflow:auto;grid-column:1/-1;grid-row:2;margin:12px 0 0}nav button{padding:10px}
@@ -89,15 +69,15 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
  #access{padding:40px 9%}#art{padding:28px}
 }
 @media(max-width:760px){
- #entry{padding:16px}#gate,#workbench{grid-template-columns:1fr}#gate{max-width:460px}
+ #entry{padding:16px}#gate{grid-template-columns:1fr}#gate{max-width:460px}
  #art{padding:22px;overflow:hidden}#art>div:last-child{display:none}#tunnel{width:55%;left:54%}
  #access{padding:28px 23px}#stats{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
  main{padding:16px 12px}header{margin-bottom:16px}header .push{margin:0}
  article{padding:14px}article b{font-size:23px}article .icon{width:29px;height:29px;right:10px;top:10px;padding:6px}
  .item,#body>.row:first-child{padding:14px}.service{padding-left:18px}.row{gap:8px}
  #actions{width:100%;gap:6px}#actions button{flex:auto;padding:9px 6px;font-size:13px;gap:5px}
- #search{width:45%}dialog>header,#preview,#draft{padding:15px}#close{margin-left:auto}
- input:not([type=checkbox]),select{font-size:16px}#generate small{white-space:normal}
+ #search{width:45%}
+ input:not([type=checkbox]),select{font-size:16px}
 }
 #body .catalogHead #search{width:min(280px,100%)}
 #body .catalogHead button{font-size:13px;padding:7px 11px}
@@ -160,8 +140,7 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
 <button class="primary">进入管理台 <span aria-hidden="true">→</span></button>
 </form>
 <hr>
-<button id="generate"><span>本地生成配置<small>无需登录，生成 Relay 和 Agent 配置</small></span></button>
-<button class="openCenter" id="offlineCenter">导入配置或打开配置中心 →</button>
+<button class="openCenter" id="offlineCenter">配置中心</button>
 </div></div></div>
 <section id="console" hidden>
 <aside>
@@ -180,50 +159,6 @@ dialog>header{position:sticky;top:0;z-index:1;background:white;border-bottom:1px
 <div id="body" class="panel"></div>
 <small>仅显示最近 200 条调用记录 · 配置文件中的条目请在文件中修改</small>
 </main></section>
-<dialog id="builder" aria-labelledby="builderTitle">
-<header class="row"><h2 id="builderTitle">本地生成配置</h2><button class="push" id="close">关闭</button></header>
-<div id="workbench">
-<form id="draft" autocomplete="off">
-<h3><span>01</span> 网关与身份</h3>
-<label>公网 Relay 地址<input required type="url" id="relayURL" value="https://mcp.example.com"></label>
-<div class="row">
-<label>设备<input required id="device" value="home"></label>
-<label>客户端<input required id="client" value="assistant"></label></div>
-<details><summary>使用已有密钥（可选）</summary>
-<small>每把至少 32 字节，留空自动生成。不会读取当前登录密钥。</small>
-<label>管理密钥<input type="password" id="adminKey"></label>
-<label>设备密钥<input type="password" id="deviceKey"></label>
-<label>客户端密钥<input type="password" id="clientKey"></label>
-</details>
-<h3><span>02</span> 接入服务</h3>
-<div id="saved"></div>
-<div class="row"><label>服务名<input id="service" value="demo"></label>
-<label>接入方式<select id="transport">
-<option value="http">Streamable HTTP</option><option value="sse">SSE</option>
-<option value="stdio">stdio · 本地命令</option><option value="include">引用 .mcp.json</option>
-</select></label></div>
-<div id="stdioFields" hidden>
-<small>示例命令需要完整版提供的 demo 子命令。接入实际服务时，请填写该服务的命令和参数。</small>
-<label>可执行文件<input id="command" value="./mcp-tunnel"></label>
-<label>参数（JSON 字符串数组）<input id="args" value='["demo"]'></label>
-<label>环境变量（可选，JSON 对象）<input id="env" placeholder='{"MODE":"local"}'></label></div>
-<div id="includeFields" hidden>
-<label>Agent 上的文件路径<input id="includePath" value="./.mcp.json"></label>
-<label>服务名前缀（可选）<input id="prefix" placeholder="work-"></label>
-<small>服务名填写文件中的原名，仅导入该项。请只引用可信文件。</small></div>
-<div id="httpFields"><label>内网 MCP 地址<input required type="text" inputmode="url" id="upstream" value="http://127.0.0.1:8000/mcp"></label>
-<details><summary>请求头（可选）</summary><label>JSON 对象<input id="headers" placeholder='{"Authorization":"Bearer …"}'></label></details></div>
-<h3><span>03</span> 客户端配置</h3>
-<label>允许的工具名（逗号分隔，* 表示全部工具）<input id="tools" value="hello"></label>
-<div class="row"><label class="check"><input type="checkbox" id="resources">资源</label><label class="check"><input type="checkbox" id="prompts">提示词</label></div>
-<div id="draftError" role="alert"></div>
-<div class="row"><button id="build" class="primary">生成配置</button><button type="button" id="addService">＋ 继续添加服务</button></div>
-</form>
-<div id="preview">
-<h3>配置预览</h3><p class="hint">仅在本机生成，留空的密钥每次重新生成。文件含明文密钥，关闭后清空。已有配置请合并，勿直接覆盖。</p>
-<div id="empty"></div><div id="files" hidden></div>
-</div>
-</div></dialog>
 <script>
 const $=id=>document.getElementById(id)
 const paths={
@@ -254,14 +189,6 @@ for(let i=0;i<12;i++){
  $('rings').append(r)
 }
 for(const id of ['logout','refresh','reload'])icon($(id),id)
-icon($('generate'),'file')
-for(const [file,desc] of [['relay.yaml','部署到网关，配置设备和客户端权限'],['agent.yaml','放在内网设备，连接本地服务'],['.mcp.json','导入支持 HTTP 的 MCP 客户端']]){
- const row=el($('empty'),'div','','row')
- icon(row,'file',true)
- const text=el(row,'div')
- el(text,'strong',file)
- el(text,'small',desc)
-}
 const storageKey='mcp-tunnel.admin'
 let token='',data,tab=0
 try{token=sessionStorage.getItem(storageKey)||''}catch{}
@@ -284,9 +211,6 @@ function signOut(message=''){
  for(const id of ['body','commands','nav','stats','notice','error'])$(id).replaceChildren()
  $('commands').hidden=$('console').hidden=true
  $('entry').hidden=false
- $('access').insertBefore($('generate'),$('offlineCenter'))
- $('generate').querySelector('span').firstChild.data='本地生成配置'
- $('generate').classList.remove('primary')
  $('key').value=''
  $('loginError').textContent=message
  tab=0
@@ -350,9 +274,6 @@ async function refresh(){
  remember(token)
  $('entry').hidden=true
  $('console').hidden=!$('center').hidden
- $('actions').append($('generate'))
- $('generate').querySelector('span').firstChild.data='初始化网关'
- $('generate').classList.add('primary')
  $('stamp').textContent='更新于 '+new Date().toLocaleTimeString()
  render()
  }catch(e){if(id===refreshID)fail(e)}
@@ -600,16 +521,6 @@ $('reload').onclick=async()=>{
  if(token)fail(e.message==='reload refused'?Error('配置未通过校验，仍在使用原配置。请检查 Relay 日志。'):e)
  }finally{trigger.disabled=false}
 }
-const files=$('files')
-let saved=[]
-function clearOutput(){
- files.replaceChildren()
- files.hidden=true
- $('empty').hidden=false
- $('draftError').textContent=''
-}
-$('draft').oninput=clearOutput
-$('draft').onchange=clearOutput
 let unmount
 function closeCenter(){
  if(!unmount)return
@@ -626,67 +537,12 @@ function openCenter(){
  unmount=MCPCenter.open($('center'),{
  snapshot:data, validateURL:httpAddress, onExit:closeCenter,
  sync:data?async()=>{const result=await api();if(token===session&&unmount){data=result;render();$('stamp').textContent='更新于 '+new Date().toLocaleTimeString()}return result}:undefined,
- onInit:()=>{closeCenter();openBuilder()}
  })
  window.scrollTo(0,0)
 }
 for(const b of document.querySelectorAll('.openCenter'))b.onclick=openCenter
 icon($('onlineCenter'),'file')
-$('generate').onclick=openBuilder
-function openBuilder(){
- if(httpAddress(location.origin,true))$('relayURL').value=location.origin
- $('builder').showModal()
- $('builder').scrollTop=0
-}
-$('close').onclick=()=>$('builder').close()
-function transportFields(){
- const mode=$('transport').value
- for(const [group,on] of [['stdio',mode==='stdio'],['include',mode==='include'],['http',mode==='http'||mode==='sse']]){
- const section=$(group+'Fields')
- section.hidden=!on
- for(const input of section.querySelectorAll('input'))input.disabled=!on
- }
-}
-$('transport').onchange=transportFields
-transportFields()
-$('builder').onclose=()=>{
- saved=[]
- drawSaved()
- $('draft').reset()
- for(const section of $('draft').querySelectorAll('details'))section.open=false
- transportFields()
-}
-function showFile(name,content){
- const bar=el(files,'div','','row')
- el(bar,'h3',name)
- const json=name.endsWith('.json')
- const area=el(files,json?'pre':'textarea')
- if(json)area.textContent=content
- else{
- area.rows=7
- area.spellcheck=false
- area.autocomplete='off'
- area.setAttribute('aria-label',name)
- area.value=content
- }
- const value=()=>json?content:area.value
- const copy=button(bar,'复制',async()=>{
- try{await navigator.clipboard.writeText(value());copy.textContent='已复制'}
- catch{
- if(json){const range=document.createRange();range.selectNodeContents(area);getSelection().removeAllRanges();getSelection().addRange(range)}
- else area.select()
- copy.textContent='请手动复制'
- }
- setTimeout(()=>copy.textContent='复制',1800)
- },'push')
- button(bar,'下载',()=>{
- const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([value()],{type:json?'application/json':'application/yaml'}))
- a.download=name
- a.click()
- setTimeout(()=>URL.revokeObjectURL(a.href),1000)
- })
-}
+icon($('offlineCenter'),'file')
 function httpAddress(raw,relay){
  const parts=/^(https?):\/\/([^/?#]+)(.*)$/i.exec(raw)
  if(!parts||/[\x00-\x1f\x7f\s\\]|%(?![0-9a-f]{2})/i.test(raw))return
@@ -718,112 +574,6 @@ function httpAddress(raw,relay){
  if(!relay)return raw
  if(parsed.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(host.toLowerCase()))return
  return scheme+'://'+hostPort.replace(/^localhost(?=:|$)/i,'localhost')+tail
-}
-function readService(){
- const [s,url]=['service','upstream'].map(id=>$(id).value.trim())
- const mode=$('transport').value
- const prefix=mode==='include'?$('prefix').value.trim():''
- const name=prefix+s
- if(!s||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$/.test(name))throw Error('服务名须以字母或数字开头，含前缀最多 48 个字符')
- if(saved.some(item=>item.name===name))throw Error('服务名重复，请修改名称或前缀')
- const tools=new Set($('tools').value.split(',').map(x=>x.trim()).filter(Boolean))
- if($('resources').checked)tools.add('@resources')
- if($('prompts').checked)tools.add('@prompts')
- if(!tools.size||![...tools].every(x=>/^(?:[a-zA-Z0-9_.-]{1,128}|[*]|@resources|@prompts)$/.test(x)))throw Error('请填写有效工具名或选择资源、提示词权限')
- const item={name,mode,tools:[...tools]}
- if(mode==='include'){
- const path=$('includePath').value.trim()
- if(!path)throw Error('请填写 .mcp.json 路径')
- item.include={path,only:[s]}
- if(prefix)item.include.prefix=prefix
- return item
- }
- if(mode==='stdio'){
- const command=$('command').value.trim()
- let args
- try{args=JSON.parse($('args').value.trim()||'[]')}catch{throw Error('参数应为 JSON 数组')}
- if(!command||!Array.isArray(args)||args.some(x=>typeof x!=='string'))throw Error('请检查命令和参数')
- item.def={type:mode,command,args}
- }else{
- if(!httpAddress(url,false))throw Error('请检查上游 HTTP(S) 地址和端口，特殊字符请用百分号编码')
- item.def={type:mode,url}
- }
- const field=mode==='stdio'?'env':'headers'
- const raw=$(field).value.trim()
- if(raw){
- let map
- try{map=JSON.parse(raw)}catch{}
- if(!map||Array.isArray(map)||typeof map!=='object'||Object.values(map).some(v=>typeof v!=='string'))throw Error('请求头和环境变量应为 JSON 对象，值必须是字符串')
- item.def[field]=map
- }
- return item
-}
-function drawSaved(){
- clearOutput()
- $('saved').replaceChildren()
- $('service').placeholder=saved.length?'留空仅生成已添加项':'填写服务名'
- for(const item of saved){
- const row=el($('saved'),'div','','row')
- el(row,'strong',item.name)
- el(row,'small',item.mode+' · '+item.tools.join(', '))
- const remove=button(row,'移除',()=>{saved=saved.filter(s=>s!==item);drawSaved()},'push')
- remove.type='button'
- }
-}
-function invalid(e){
- $('draftError').textContent=e.message
- $('draftError').scrollIntoView({block:'nearest'})
-}
-$('addService').onclick=()=>{
- try{
- saved.push(readService())
- drawSaved()
- for(const id of ['prefix','env','headers','service','tools','upstream','command','args','includePath'])$(id).value=$(id).defaultValue
- $('service').value=''
- $('transport').value='http'
- transportFields()
- $('prompts').checked=$('resources').checked=false
- $('service').focus()
- }catch(e){invalid(e)}
-}
-function generate(){
- const [d,c,relay]=['device','client','relayURL'].map(id=>$(id).value.trim())
- if(d==='groups'||![d,c].every(x=>/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$/.test(x)))throw Error('请检查设备和客户端名称，groups 为保留设备名')
- const address=httpAddress(relay,true)
- if(!address)throw Error('请检查网关地址。仅回环地址允许 HTTP，不能包含用户信息、查询参数或片段')
- const services=saved.length&&!$('service').value.trim()?saved:[...saved,readService()]
- const [admin,deviceKey,clientKey]=['adminKey','deviceKey','clientKey'].map(id=>$(id).value.trim()||Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''))
- if(new Set([admin,deviceKey,clientKey]).size!==3||[admin,deviceKey,clientKey].some(k=>new TextEncoder().encode(k).length<32))throw Error('三把密钥需要各不相同，每把至少 32 字节')
- const q=JSON.stringify
- const allow=services.flatMap(item=>item.tools.map(t=>[d,item.name,t].join('/')))
- const inline=services.filter(item=>item.def),includes=services.filter(item=>item.include)
- let settings=''
- if(inline.length){
- settings+='mcpServers:\n'
- for(const item of inline){
- settings+='  '+q(item.name)+':\n'
- for(const [k,v] of Object.entries(item.def))settings+='    '+k+': '+q(v)+'\n'
- }
- }
- if(includes.length){
- settings+='include:\n'
- for(const {include} of includes){
- settings+='  - path: '+q(include.path)+'\n    only: '+q(include.only)+'\n'
- if(include.prefix)settings+='    prefix: '+q(include.prefix)+'\n'
- }
- }
- $('empty').hidden=true
- files.hidden=false
- showFile('relay.yaml','listen: "0.0.0.0:3000"\nadmin: '+q(admin)+'\nagents:\n  '+q(d)+': '+q(deviceKey)+'\nclients:\n  '+q(c)+':\n    token: '+q(clientKey)+'\n    allow: '+q(allow)+'\n')
- showFile('agent.yaml','name: '+q(d)+'\nrelay: '+q(address)+'\ntoken: '+q(deviceKey)+'\n'+settings)
- const client={type:'http',url:address.replace(/\/+$/,'')+'/mcp',headers:{Authorization:'Bearer '+clientKey}}
- showFile('.mcp.json',JSON.stringify({mcpServers:{[d]:client}},null,2))
- files.scrollIntoView({block:'nearest'})
-}
-$('draft').onsubmit=e=>{
- e.preventDefault()
- clearOutput()
- try{generate()}catch(e){invalid(e)}
 }
 if(token)refresh()
 </script>

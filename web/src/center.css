@@ -12,11 +12,11 @@
   }
 }
 #offlineCenter {
-  margin-top: 12px;
   width: 100%;
-  border: none;
-  font-size: 13px;
-  color: var(--muted);
+  padding: 12px;
+  color: var(--accent);
+  background: #f7f9ff;
+  border-color: #e3e8f8;
 }
 #center .top {
   background: var(--night);

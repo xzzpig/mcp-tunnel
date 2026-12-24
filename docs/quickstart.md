@@ -61,7 +61,7 @@ Rules use `device/service/originalTool`. A single `*` matches a whole segment. T
 
 Run one Relay behind HTTPS. Forward Authorization and WebSocket upgrades on `/ws/`. To keep the console, management API and metrics private, set [explicit Ingress paths](deployment.md#kubernetes).
 
-1. Select **本地生成配置** below the login form or **初始化网关** on the dashboard. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
+1. From the login page select **配置中心 → 网关设置 → 首次部署**. Check that the device can reach the suggested Relay address. Replace any forwarded loopback address with the public HTTPS URL. Enter the device, client and service names. Choose HTTP, SSE, stdio or an existing `.mcp.json` reference.
 2. Mount `relay.yaml` read-only and deliver `agent.yaml` to the private device. Alternatively use `mcp-tunnel key` for each key and follow the [Relay](../examples/relay.yaml) and [Agent](../examples/agent.yaml) examples. Match the device name and token on both sides. Give each MCP client only its own token.
 3. Download the [standalone Agent](deployment.md#builds), rename it to `mcp-tunnel-agent` and make it executable. With the full binary, keep the `agent` subcommand as above and use `validate -mode agent`.
 
@@ -76,12 +76,12 @@ For existing deployments, use the [configuration center](center.md) to select li
 
 ### Configure multiple services
 
-Choose tools, resources and prompts per service. HTTP and SSE accept request headers and stdio accepts environment variables as JSON objects with string values. Select **继续添加服务** to save one service and enter the next. Leave the final service name blank to export only saved entries.
+Use **＋ 添加服务** to add more services. Enter HTTP or SSE headers as name/value pairs. For stdio, enter arguments, environment variables and a working directory. For **引用 .mcp.json**, enter the file path on the Agent host, the original service name and an optional prefix. Each reference selects just that service and uses the prefixed name in grants. See the [configuration reference](configuration.md#agent).
 
-Under **使用已有密钥**, supply any existing credentials. Each generation creates fresh keys for blank fields. The generator never copies your login key automatically. It runs locally and clears the draft on close.
+Enter original tool names separated by commas. Use `*` to grant all current and future tools on a service. Check resources and prompts separately. Grant at least one permission per service.
 
-Select **生成配置** to copy or download `relay.yaml`, `agent.yaml` and a client `.mcp.json`. The latter contains only the client credential and works with clients supporting HTTP headers. Merge it into the client configuration. Keep it separate from upstream files referenced by the Agent. Manual YAML edits do not update the other files. Protect all downloads as plaintext secrets.
+Expand **管理、设备和客户端密钥** to replace the three randomly generated credentials. Keys stay stable within a draft. The preview hides plaintext by default. Leaving the center clears drafts. Restrict access before starting the Relay, which listens on `0.0.0.0:3000`.
 
-![Local configuration generator](images/generator.png)
+Copy or download all three files from the preview. The client `.mcp.json` contains only the client token. Browsers may save it as `mcp.json`. Rename or merge it as your client requires. Keep it separate from upstream files referenced by the Agent. Protect downloads as plaintext secrets.
 
-For references, enter the path on the Agent machine and the original service name. The generator writes an explicit `only` list and applies the prefix to Relay grants. It does not upload the file. [See the configuration reference](configuration.md#agent). Restrict access before starting the generated Relay on all interfaces.
+![First deployment in the configuration center](images/first-deploy.png)

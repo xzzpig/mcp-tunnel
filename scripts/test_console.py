@@ -1,4 +1,4 @@
-"""Exercise the local generator and per-service retries with Chromium and Playwright."""
+"""Exercise the configuration center and per-service retries with Chromium and Playwright."""
 from itertools import product
 import json
 import os
@@ -8,18 +8,9 @@ import subprocess
 import argparse
 import tempfile
 
+import yaml
+
 from playwright.sync_api import sync_playwright
-
-
-def validate_pair(fields, binary, directory):
-    contents = {}
-    for i, role in enumerate(("relay", "agent")):
-        config = directory / (role + ".yaml")
-        contents[role] = fields.nth(i).input_value()
-        config.write_text(contents[role], encoding="utf-8")
-        subprocess.run([binary, "validate", "-mode", role, "-config", config],
-                       check=True, stdout=subprocess.DEVNULL)
-    return contents
 
 
 def check_url_parity(page, binary, directory):
@@ -55,102 +46,49 @@ def check_url_parity(page, binary, directory):
     print(f"Browser / Go URL parity passed ({len(urls)} URLs x 3 modes)")
 
 
-def check_generator(page, binary, directory):
+def check_setup_urls(page, binary, directory):
     matrix = Path(__file__).resolve().parents[1] / "testdata" / "urls.json"
     cases = json.loads(matrix.read_text(encoding="utf-8"))
-
-    def dismiss(dialog):
-        dialog.dismiss()
-
-    page.on("dialog", dismiss)
+    page.click("#offlineCenter")
+    center = page.locator("#center")
+    relay = center.get_by_label("Relay 地址")
+    upstream = center.get_by_label("服务地址")
+    center.get_by_label("服务名", exact=True).fill("demo")
+    center.get_by_label("允许的工具").fill("hello")
+    upstream.fill("https://example.org/mcp")
     for mode in ("relay", "http", "sse"):
+        if mode != "relay":
+            relay.fill("https://example.org")
+            center.get_by_label("接入方式").select_option(mode)
         for case in cases:
             url = case["url"]
-            page.click("#generate")
+            (relay if mode == "relay" else upstream).fill(url)
+            valid = case["relay" if mode == "relay" else "upstream"]
+            assert center.locator(".artifact").count() == (3 if valid else 0), (mode, url)
+            if not valid:
+                continue
+            if not center.locator(".preview pre").count():
+                center.get_by_text("查看明文", exact=True).click()
+            for role in ("relay", "agent"):
+                path = directory / (role + ".yaml")
+                path.write_text(center.locator(f'[data-file="{role}.yaml"]').text_content(), encoding="utf-8")
+                subprocess.run([binary, "validate", "-mode", role, "-config", path],
+                               check=True, stdout=subprocess.DEVNULL)
+            agent = yaml.safe_load((directory / "agent.yaml").read_text(encoding="utf-8"))
             if mode == "relay":
-                page.fill("#relayURL", url)
-                expected = case.get("relayOutput", url)
-                valid = case["relay"]
+                assert agent["relay"] == case.get("relayOutput", url)
             else:
-                page.select_option("#transport", mode)
-                page.fill("#upstream", url)
-                expected = url
-                valid = case["upstream"]
-            page.click("#build")
-            fields = page.locator("#files textarea")
-            assert fields.count() == (2 if valid else 0), (mode, url, valid)
-            if valid:
-                agent = validate_pair(fields, binary, directory)["agent"]
-                assert json.dumps(expected, ensure_ascii=False) in agent, (mode, url)
-                if mode != "relay":
-                    assert 'type: "' + mode + '"' in agent
-            page.click("#close")
-            page.locator("#files").wait_for(state="hidden")
-
-    # Local modes share the generated Relay grants but need no upstream URL.
-    source = {"mcpServers": {"demo": {"command": "demo"}, "unused": {"type": "unsupported"}}}
-    (directory / ".mcp.json").write_text(json.dumps(source), encoding="utf-8")
-    for mode in ("stdio", "include"):
-        page.click("#generate")
-        page.fill("#upstream", "https://example.org/%ZZ")
-        page.select_option("#transport", mode)
-        if mode == "stdio":
-            page.fill("#args", '[1]')
-            page.click("#build")
-            assert page.locator("#files textarea").count() == 0
-            page.fill("#args", '["hello world","--json"]')
-        else:
-            page.fill("#prefix", "work-")
-        page.click("#build")
-        pair = validate_pair(page.locator("#files textarea"), binary, directory)
-        if mode == "stdio":
-            assert 'args: ["hello world","--json"]' in pair["agent"]
-        else:
-            assert 'only: ["demo"]' in pair["agent"]
-            assert 'home/work-demo/hello' in pair["relay"]
-        page.click("#close")
-    page.remove_listener("dialog", dismiss)
+                assert agent["mcpServers"]["demo"] == {"type": mode, "url": url}
+    center.get_by_text("返回登录").click()
     print(f"URL matrix passed ({len(cases)} cases x 3 modes)")
 
 
-def check_session_and_builder(page, binary, directory):
+def check_session(page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    page.locator("#access #generate").wait_for()
+    page.locator("#access #offlineCenter").wait_for()
+    assert not page.locator("#builder, #generate").count()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.click("#generate")
-    assert page.input_value("#relayURL") == "http://127.0.0.1"
-    page.click("#draft details summary")
-    for name, char in [("adminKey", "a"), ("deviceKey", "b"), ("clientKey", "c")]:
-        page.fill("#" + name, char * 32)
-    page.fill("#tools", "")
-    page.check("#resources")
-    page.click("#httpFields summary")
-    page.fill("#headers", '{"X-Test":"ok"}')
-    page.click("#addService")
-    page.click("#build")
-    assert page.locator("#files textarea").count() == 2
-    page.fill("#service", "demo")
-    page.click("#build")
-    assert "重复" in page.inner_text("#draftError")
-    page.fill("#service", "office")
-    page.select_option("#transport", "stdio")
-    page.fill("#env", '{"MODE":"local"}')
-    page.check("#prompts")
-    page.click("#build")
-    pair = validate_pair(page.locator("#files textarea"), binary, directory)
-    assert "home/demo/@resources" in pair["relay"] and "home/office/@prompts" in pair["relay"]
-    assert '"MODE":"local"' in pair["agent"] and '"X-Test":"ok"' in pair["agent"]
-    assert "a"*32 in pair["relay"] and "b"*32 in pair["agent"]
-    assert "a"*32 not in pair["agent"] and "c"*32 not in pair["agent"]
-    client = json.loads(page.inner_text("#files pre"))["mcpServers"]["home"]
-    assert client == {"type": "http", "url": "http://127.0.0.1/mcp",
-                      "headers": {"Authorization": "Bearer " + "c"*32}}
-    assert page.evaluate("document.querySelector('#builder').scrollWidth <= innerWidth")
-    page.click("#close")
-    page.click("#generate")
-    assert page.input_value("#adminKey") == "" and not page.locator("#saved").inner_text()
-    page.click("#close")
     calls, dialogs = [], []
     valid = True
 
@@ -178,7 +116,7 @@ def check_session_and_builder(page, binary, directory):
     page.locator("#console").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
-    page.locator("#actions #generate").wait_for()
+    page.locator("#console #onlineCenter").wait_for()
     page.click("#reload")
     page.get_by_text("配置已重新加载").wait_for()
     page.click("#reload")
@@ -186,7 +124,7 @@ def check_session_and_builder(page, binary, directory):
     assert not dialogs and calls == ["http://127.0.0.1/api/config/reload"] * 2
     page.click("#logout")
     page.reload()
-    page.locator("#access #generate").wait_for()
+    page.locator("#access #offlineCenter").wait_for()
     assert not page.evaluate("sessionStorage.length || localStorage.length")
     page.fill("#key", "local-test")
     page.click("#login button")
@@ -199,7 +137,7 @@ def check_session_and_builder(page, binary, directory):
     page.unroute("**/api**", respond)
     page.set_viewport_size({"width": 1280, "height": 800})
     page.reload()
-    print("Session, reload and multi-service generator passed")
+    print("Session and reload passed")
 
 
 def check_control(page):
@@ -380,29 +318,6 @@ def check_catalog(page):
     print("Catalog tree passed (1,002 tools)")
 
 
-def check_edits(page, binary, directory):
-    page.click("#generate")
-    outputs = page.locator("#files textarea")
-    for selector, value in [("#device", "office"), ("#tools", "ping"),
-                            ("#transport", "sse"), ("#upstream", "https://用户@example.org")]:
-        page.click("#build")
-        assert outputs.count() == 2
-        if selector == "#transport":
-            page.select_option(selector, value)
-        else:
-            page.fill(selector, value)
-        assert page.locator("#files").is_hidden(), selector
-        assert page.locator("#files textarea, #files button").count() == 0
-    page.click("#build")
-    assert outputs.count() == 0
-    page.fill("#upstream", "https://example.org/sse")
-    page.click("#build")
-    pair = validate_pair(outputs, binary, directory)
-    assert "office/demo/ping" in pair["relay"]
-    assert "https://example.org/sse" in pair["agent"]
-    page.click("#close")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -421,12 +336,11 @@ if __name__ == "__main__":
             asset = Path(__file__).resolve().parents[1] / "web" / "dist" / ("center." + ext)
             page.route("http://127.0.0.1/center." + ext, lambda route, request, path=asset: route.fulfill(path=path))
         page.goto("http://127.0.0.1/")
-        check_session_and_builder(page, binary, Path(tmp))
+        check_session(page)
         if args.url_parity:
             check_url_parity(page, binary, Path(tmp))
-        check_generator(page, binary, Path(tmp))
+        check_setup_urls(page, binary, Path(tmp))
         check_control(page)
-        check_edits(page, binary, Path(tmp))
         check_catalog(page)
         browser.close()
         print("Console tests passed")

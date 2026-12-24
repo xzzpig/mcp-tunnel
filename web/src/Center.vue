@@ -7,11 +7,14 @@ import Gateway from './Gateway.vue'
 import Connect from './Connect.vue'
 
 const props = defineProps<{ snapshot?: Snapshot; sync?: () => Promise<Snapshot>; validateURL: URLCheck }>()
-defineEmits(['exit', 'init'])
+defineEmits(['exit'])
 const live = ref<Snapshot>(props.snapshot || { agents: {}, clients: {}, groups: {} })
 const relay = ref<Config>(),
   agent = ref<Config>()
-const tab = ref(props.snapshot ? 'client' : 'device')
+const tab = ref(props.snapshot ? 'client' : 'gateway')
+const fresh = computed(() => !props.sync && !relay.value && !agent.value)
+const setup = ref(true)
+const firstDeploy = computed(() => fresh.value && tab.value === 'gateway' && setup.value)
 const tasks = [
   ['device', '接入新设备', '创建设备密钥与 Agent 配置'],
   ['service', '添加服务', '为现有设备扩展服务'],
@@ -106,6 +109,7 @@ function switchTask(key: string) {
 }
 function reset() {
   relay.value = agent.value = undefined
+  setup.value = true
   revision.value++
 }
 </script>
@@ -129,7 +133,6 @@ function reset() {
       <div class="row push">
         <small>{{ status }}</small
         ><button v-if="sync" :disabled="loading" @click="refresh">同步目录</button>
-        <button @click="$emit('init')">初始化网关</button>
         <button
           class="primary"
           @click="toggleImport"
@@ -181,11 +184,19 @@ function reset() {
         <p>每个任务独立导出。切换任务保留表单，退出时清空。</p>
       </div>
       <div :key="revision" class="editor">
+        <label v-if="fresh && tab === 'gateway'" class="row summary">
+          网关设置
+          <select v-model="setup" id="gatewayMode">
+            <option :value="true">首次部署 · 生成整套配置</option>
+            <option :value="false">编辑网关配置片段</option>
+          </select>
+        </label>
         <KeepAlive>
           <Services
-            v-if="tab === 'device' || tab === 'service'"
+            v-if="firstDeploy || tab === 'device' || tab === 'service'"
             :key="tab"
-            :creating="tab === 'device'"
+            :first-deploy="firstDeploy"
+            :creating="tab !== 'service'"
             :catalog="catalog"
             :agent="agent"
             :relay="relay"
