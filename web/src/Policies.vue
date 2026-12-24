@@ -143,7 +143,7 @@ const result = computed(() => {
     if (link) files.push(pathFile(base.value, '', token.value))
     let hint = '保留现有密钥，仅更新授权列表。'
     if (props.group) hint = '分组只过滤已有权限。客户端仍需单独授权。'
-    else if (link) hint = '部署后，选择「无需身份验证」并粘贴 chatgpt-url.txt 中的完整地址。'
+    else if (link) hint = '部署后，将 mcp-url.txt 中的完整地址填入客户端，无需另加 Authorization 请求头。'
     else if (pathAuth.value) hint = '部署后，在「连接配置」填写 HTTPS 网关地址与客户端密钥，生成路径链接。'
     else if (enabled.value) hint = '关闭路径认证不会撤销 Bearer。如链接泄露，请同时轮换密钥。'
     else if (issue) hint = format.value === 'Codex'
@@ -201,9 +201,10 @@ watch(rotate, () => (token.value = secret()))
         >
       </template>
       <template v-if="!group">
-        <label class="row"><input type="checkbox" id="pathAuth" v-model="pathAuth" />启用路径认证 · ChatGPT</label>
+        <label class="row"><input type="checkbox" id="pathAuth" v-model="pathAuth" />启用路径认证</label>
+        <small>允许通过 URL 携带客户端令牌进行认证，与 Bearer 共用同一令牌。</small>
         <small v-if="enabled || pathAuth" class="warn">
-          链接包含 Bearer 密钥，拥有此客户端的全部权限。请使用 HTTPS、最小授权并关闭代理原始 URL 日志。链接泄露时请轮换密钥。
+          链接包含完整访问凭据，拥有此客户端的全部权限。请使用 HTTPS 并避免记录原始 URL。链接泄露时请轮换令牌。
         </small>
       </template>
       <label

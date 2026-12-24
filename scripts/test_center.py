@@ -72,13 +72,19 @@ def test(p):
     assert rules["allow"] == config["clients"]["assistant"]["allow"]
     assert json.loads(artifact(".mcp.json"))["mcpServers"]["tester"]["headers"]["Authorization"] == "Bearer " + rules["token"]
     assert "pathAuth" not in rules
+    assert p.locator("#pathAuth").locator("..").inner_text().strip() == "启用路径认证"
     p.check("#pathAuth")
-    assert "chatgpt-url.txt" not in p.locator(".preview").inner_text()
+    assert "与 Bearer 共用同一令牌" in p.locator("#center").inner_text()
+    assert "mcp-url.txt" not in p.locator(".preview").inner_text()
     p.get_by_label("网关地址").fill("https://gateway.example.org/")
     generated = yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["tester"]
     assert generated["pathAuth"] is True and generated["token"] == rules["token"]
-    assert artifact("chatgpt-url.txt") == "https://gateway.example.org/access/" + rules["token"] + "/mcp"
+    assert artifact("mcp-url.txt") == "https://gateway.example.org/access/" + rules["token"] + "/mcp"
     assert rules["token"] not in p.locator(".changes").inner_text()
+    with p.expect_download() as download:
+        p.locator(".artifact").filter(has_text="mcp-url.txt").get_by_text("下载").click()
+    assert download.value.suggested_filename == "mcp-url.txt"
+    assert download.value.path().read_text() == artifact("mcp-url.txt")
     p.select_option("#editPolicy", "assistant")
     assert "token" not in yaml.safe_load(artifact("relay.patch.yaml"))["clients"]["assistant"]
 
@@ -161,7 +167,7 @@ def test(p):
     p.locator(".columns select").first.select_option("/home/demo")
     p.locator("#center").get_by_label("客户端密钥").fill(token)
     assert token not in p.locator(".preview").inner_text()
-    assert artifact("chatgpt-url.txt") == "https://gateway.example.org/access/" + token + "/mcp/home/demo"
+    assert artifact("mcp-url.txt") == "https://gateway.example.org/access/" + token + "/mcp/home/demo"
     for fmt, name in [("Codex", "config.toml"), ("VS Code", "mcp.json"), ("Claude Code", ".mcp.json")]:
         p.select_option("#connectFormat", fmt)
         p.select_option("#connectAuth", "true")

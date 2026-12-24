@@ -96,7 +96,7 @@ export function pathTokenValid(token: string) {
 export function pathFile(base: string, scope: string, key: string): FileResult {
   check(/^https:\/\//i.test(base), '请先填写公网 HTTPS 网关地址')
   check(pathTokenPattern.test(key), '请输入客户端密钥（32–128 位字母、数字、下划线或短横线）')
-  return { name: 'chatgpt-url.txt', text: base.replace(/\/+$/, '') + '/access/' + key + '/mcp' + scope }
+  return { name: 'mcp-url.txt', text: base.replace(/\/+$/, '') + '/access/' + key + '/mcp' + scope }
 }
 export function yamlFile(role: string, value: Config, partial: boolean): FileResult {
   if (role === 'relay' && !partial) {
