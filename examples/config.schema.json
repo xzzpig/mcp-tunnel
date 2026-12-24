@@ -66,6 +66,9 @@
           "token": {
             "type": "string"
           },
+          "pathAuth": {
+            "type": "boolean"
+          },
           "allow": {
             "$ref": "#/$defs/list"
           }

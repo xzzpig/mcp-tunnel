@@ -41,8 +41,9 @@ type Config struct {
 	Servers            map[string]Service      `yaml:"-"`
 }
 type Client struct {
-	Token string
-	Allow []string
+	PathAuth bool `yaml:"pathAuth,omitempty" json:"pathAuth,omitempty"`
+	Token    string
+	Allow    []string
 }
 type Service struct {
 	Command      []string
@@ -54,6 +55,7 @@ type Service struct {
 	Callbacks    bool
 }
 
+var pathTokenRE = regexp.MustCompile("^[A-Za-z0-9_-]{32,128}$")
 var idRE = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9.-]{0,47}$")
 var serviceRE = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$")
 var nameRE = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,128}$")
@@ -198,25 +200,28 @@ func load(path, mode string) (Config, error) {
 	}
 	seen := map[string]bool{}
 	check := func(s string) string {
-		s = expand(s)
 		if len(s) < 32 || seen[s] {
 			e = errors.New("each key must be unique and at least 32 characters")
 		}
 		seen[s] = true
 		return digest(s)
 	}
-	c.Admin = check(c.Admin)
+	c.Admin = check(expand(c.Admin))
 	for n, v := range c.Agents {
 		if !idRE.MatchString(n) || n == "groups" {
 			return c, errors.New("invalid agent id")
 		}
-		c.Agents[n] = check(v)
+		c.Agents[n] = check(expand(v))
 	}
 	for n, v := range c.Clients {
 		if !idRE.MatchString(n) || rules(v.Allow) != nil {
 			return c, errors.New("invalid client or grant")
 		}
-		v.Token = check(v.Token)
+		raw := expand(v.Token)
+		if v.PathAuth && !pathTokenRE.MatchString(raw) {
+			return c, errors.New("pathAuth requires a token of 32-128 letters, digits, underscores or hyphens")
+		}
+		v.Token = check(raw)
 		c.Clients[n] = v
 	}
 	for n, rs := range c.Groups {

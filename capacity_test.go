@@ -62,7 +62,12 @@ func TestControlAcknowledgements(t *testing.T) {
 	w.control = make(chan string, 2)
 	go p.run(w.agent.handle)
 	must(t, p.send(Frame{Kind: "catalog", Service: "demo", Data: encode(w.info.Load())}))
-	waitFor(t, func() bool { f.r.mu.Lock(); defer f.r.mu.Unlock(); return f.r.devices["home"].catalogs["demo"] != nil })
+	waitFor(t, func() bool {
+		f.r.mu.Lock()
+		defer f.r.mu.Unlock()
+		d := f.r.devices["home"]
+		return d != nil && d.catalogs["demo"] != nil
+	})
 	for i, op := range []string{"stop", "start", "restart"} {
 		req, err := http.NewRequestWithContext(ctx, "POST", f.url+"/api/agents/home/servers/demo/"+op, nil)
 		must(t, err)

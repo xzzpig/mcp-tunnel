@@ -151,21 +151,27 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	r.notify()
 }
 
-func (r *Relay) identity(q *http.Request) (string, []string, bool) {
-	key := bearer(q)
+func (c Client) credential(kind string) string {
+	if kind == "path" && !c.PathAuth {
+		return ""
+	}
+	return c.Token
+}
+
+func (r *Relay) identity(q *http.Request, kind, key string) (string, []string, bool) {
 	if key == "" {
 		return "", nil, false
 	}
 	r.mu.Lock()
 	for n, c := range r.cfg.Clients {
-		if equal(c.Token, key) {
+		if equal(c.credential(kind), key) {
 			r.mu.Unlock()
-			return "key:" + n, c.Allow, true
+			return kind + ":" + n, c.Allow, true
 		}
 	}
 	v := r.verifier
 	r.mu.Unlock()
-	if v != nil {
+	if kind == "key" && v != nil {
 		token, e := v.Verify(q.Context(), strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer "))
 		if e == nil && token.Subject != "" {
 			r.mu.Lock()
@@ -199,8 +205,16 @@ func (v *view) permit(d, s, t string) bool {
 }
 
 func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
-	user, grants, ok := r.identity(q)
+	kind, credential := "key", bearer(q)
+	if pathDigest := q.PathValue("pathDigest"); pathDigest != "" {
+		kind, credential = "path", pathDigest
+	}
+	user, grants, ok := r.identity(q, kind, credential)
 	if !ok {
+		if kind == "path" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		r.mu.Lock()
 		public := r.cfg.OIDC.Public
 		r.mu.Unlock()
@@ -219,7 +233,7 @@ func (r *Relay) serveMCP(w http.ResponseWriter, q *http.Request) {
 	}
 	key := user + "\x00" + q.URL.Path
 	r.mu.Lock()
-	if !r.valid(user, bearer(q), grants) {
+	if !r.valid(user, credential, grants) {
 		r.mu.Unlock()
 		w.WriteHeader(403)
 		return
@@ -304,9 +318,10 @@ func (r *Relay) reapViewsLocked(now time.Time) {
 }
 
 func (r *Relay) valid(user, key string, rs []string) bool {
-	if n, ok := strings.CutPrefix(user, "key:"); ok {
+	kind, n, _ := strings.Cut(user, ":")
+	if kind == "key" || kind == "path" {
 		c, found := r.cfg.Clients[n]
-		return found && equal(c.Token, key) && slices.Equal(c.Allow, rs)
+		return found && equal(c.credential(kind), key) && slices.Equal(c.Allow, rs)
 	}
 	a, ok := r.cfg.OIDC.Users[strings.TrimPrefix(user, "oidc:")]
 	return ok && slices.Equal(a, rs)

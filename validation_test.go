@@ -64,6 +64,25 @@ func TestSchemaAndRuntime(t *testing.T) {
 	}
 	relay := map[string]any{"admin": secret(), "clients": map[string]any{"me": map[string]any{"token": secret()}}}
 	check("relay", relay, true)
+	client := relay["clients"].(map[string]any)["me"].(map[string]any)
+	for _, flag := range []any{true, false, "true", 1} {
+		client["pathAuth"] = flag
+		_, ok := flag.(bool)
+		check("relay", relay, ok)
+	}
+	client["token"] = "${CLIENT_TOKEN}"
+	for _, token := range []string{secret(), secret() + "/", secret() + "?", strings.Repeat("a", 129)} {
+		t.Setenv("CLIENT_TOKEN", token)
+		client["pathAuth"] = false
+		check("relay", relay, true)
+		client["pathAuth"] = true
+		must(t, os.WriteFile(path, encode(relay), 0600))
+		if _, err := load(path, "relay"); (err == nil) != pathTokenRE.MatchString(token) || (err != nil && strings.Contains(err.Error(), token)) {
+			t.Fatal("unexpected path token validation")
+		}
+	}
+	client["token"] = secret()
+	delete(client, "pathAuth")
 	for _, k := range []string{"home/demo/*", "home/demo/@resources", "home/demo/@prompts", "*/demo/tool", "home/*/tool", "groups/demo/tool", "home/web_api/hello"} {
 		relay["aliases"] = map[string]string{k: "greet"}
 		check("relay", relay, k == "home/web_api/hello")

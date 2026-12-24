@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -110,8 +111,10 @@ func (r *Relay) reload(ctx context.Context) error {
 	}
 	for k, v := range r.views {
 		changed := v.group != "" && !reflect.DeepEqual(old.Groups[v.group], c.Groups[v.group])
-		if n, ok := strings.CutPrefix(v.principal, "key:"); ok {
-			changed = changed || !reflect.DeepEqual(old.Clients[n], c.Clients[n])
+		kind, n, _ := strings.Cut(v.principal, ":")
+		if kind == "key" || kind == "path" {
+			before, after := old.Clients[n], c.Clients[n]
+			changed = changed || before.credential(kind) != after.credential(kind) || !reflect.DeepEqual(before.Allow, after.Allow)
 		} else {
 			sub := strings.TrimPrefix(v.principal, "oidc:")
 			_, exists := c.OIDC.Users[sub]
@@ -150,7 +153,7 @@ func (r *Relay) dashboard() map[string]any {
 		}
 	}
 	for n, c := range r.cfg.Clients {
-		clients[n] = map[string]any{"allow": c.Allow}
+		clients[n] = map[string]any{"allow": c.Allow, "pathAuth": c.PathAuth}
 	}
 	for n, g := range r.cfg.Groups {
 		groups[n] = map[string]any{"allow": g}
@@ -368,5 +371,25 @@ func (r *Relay) handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 		w.Write(page)
 	})
-	return m
+	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if rest, ok := strings.CutPrefix(q.URL.Path, "/access/"); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			// Strip credentials before ServeMux can redirect or the SDK can log a URL.
+			raw, route, _ := strings.Cut(rest, "/")
+			if !pathTokenRE.MatchString(raw) || q.URL.RawPath != "" || (route != "mcp" && !strings.HasPrefix(route, "mcp/")) || path.Clean(route) != route {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if len(q.Header.Values("Authorization")) != 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			q = q.Clone(q.Context())
+			q.URL.Path = "/" + route
+			q.RequestURI = q.URL.RequestURI()
+			q.SetPathValue("pathDigest", digest(raw))
+		}
+		m.ServeHTTP(w, q)
+	})
 }
