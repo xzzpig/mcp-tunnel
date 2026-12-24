@@ -39,6 +39,9 @@ func (a *sessionActivity) entry(id string) *activity {
 func (a *sessionActivity) receive(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (out mcp.Result, err error) {
 		id := req.GetSession().ID()
+		if id == "" {
+			return next(ctx, method, req)
+		}
 		a.mu.Lock()
 		state := a.entry(id)
 		if state.closing {
@@ -124,6 +127,9 @@ func (a *sessionActivity) reap(server *mcp.Server, now time.Time) {
 	live := make(map[string]*activity)
 	for s := range server.Sessions() {
 		id := s.ID()
+		if id == "" {
+			continue
+		}
 		state := a.entry(id)
 		live[id] = state
 		if !state.closing && state.calls == 0 && (state.streams == 0 || len(state.subscriptions) == 0) && now.Sub(state.last) >= idleTimeout {

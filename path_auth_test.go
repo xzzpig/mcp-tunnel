@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/ed25519"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -147,4 +151,66 @@ func TestPathAuth(t *testing.T) {
 	}
 	reload("")
 	probe("/access/"+next+"/mcp", "", 404)
+}
+
+func TestMCPAuthenticationProtocols(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	public, private, err := ed25519.GenerateKey(nil)
+	must(t, err)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: private}, nil)
+	must(t, err)
+	signed, err := signer.Sign(encode(map[string]any{"iss": "https://issuer.example", "sub": "me", "aud": "relay", "exp": time.Now().Add(time.Hour).Unix()}))
+	must(t, err)
+	jwt, err := signed.CompactSerialize()
+	must(t, err)
+	f.r.mu.Lock()
+	c := f.r.cfg.Clients["me"]
+	c.PathAuth = true
+	f.r.cfg.Clients["me"] = c
+	f.r.cfg.OIDC.Users = map[string][]string{"me": c.Allow}
+	f.r.verifier = oidc.NewVerifier("https://issuer.example", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{public}}, &oidc.Config{ClientID: "relay", SupportedSigningAlgs: []string{"EdDSA"}})
+	f.r.mu.Unlock()
+	upstream := demoServer()
+	upstream.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, m string, q mcp.Request) (mcp.Result, error) {
+			if m == "tools/call" && q.GetParams().GetMeta()["example.com/trace"] != "trace" {
+				t.Error("application metadata lost")
+			}
+			return next(ctx, m, q)
+		}
+	})
+	up := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
+	t.Cleanup(up.Close)
+	f.start(t, Service{URL: up.URL, Timeout: 5 * time.Second, Concurrency: 2})
+	for auth, key := range map[string]string{"path": "", "bearer": f.key, "oidc": jwt} {
+		for _, version := range []string{"2025-11-25", "2026-07-28"} {
+			t.Run(auth+"/"+version, func(t *testing.T) {
+				transport := &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp"}
+				if key == "" {
+					transport.Endpoint = f.url + "/access/" + f.key + "/mcp"
+				} else {
+					transport.HTTPClient = &http.Client{Transport: headers{"Authorization": "Bearer " + key}}
+				}
+				cs, err := mcp.NewClient(app, nil).Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: version})
+				must(t, err)
+				defer cs.Close()
+				if cs.InitializeResult().ProtocolVersion != version {
+					t.Fatal("unexpected fallback")
+				}
+				results := make(chan error, 6)
+				for range cap(results) {
+					go func() { _, err := cs.ListTools(ctx, nil); results <- err }()
+				}
+				for range cap(results) {
+					must(t, <-results)
+				}
+				out, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "home__demo__greet", Meta: mcp.Meta{"example.com/trace": "trace"}})
+				must(t, err)
+				if out.IsError {
+					t.Fatal("tool call failed")
+				}
+			})
+		}
+	}
 }

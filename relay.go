@@ -335,6 +335,11 @@ func (v *view) init() {
 			return e
 		},
 		UnsubscribeHandler: func(ctx context.Context, q *mcp.UnsubscribeRequest) error {
+			// A stateless listen ends with its HTTP request. bind releases
+			// all its upstream sessions when the SDK closes that request.
+			if q.Session.ID() == "" {
+				return nil
+			}
 			_, e := v.route(ctx, "resources/unsubscribe", q)
 			return e
 		},
@@ -350,7 +355,17 @@ func (v *view) init() {
 		}
 	})
 	v.server.AddReceivingMiddleware(v.activity.receive)
-	v.http = v.activity.wrap(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return v.server }, nil))
+	// Both transports share the authenticated catalog and subscription handlers.
+	getServer := func(*http.Request) *mcp.Server { return v.server }
+	classic := v.activity.wrap(mcp.NewStreamableHTTPHandler(getServer, nil))
+	modern := mcp.NewStreamableHTTPHandler(getServer, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	v.http = http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.Header.Get("Mcp-Protocol-Version") >= "2026-07-28" {
+			modern.ServeHTTP(w, q)
+			return
+		}
+		classic.ServeHTTP(w, q)
+	})
 	v.dirty <- struct{}{}
 	go v.watch()
 }
@@ -610,6 +625,11 @@ func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Re
 	var name string
 	json.Unmarshal(p[field], &name)
 	list, t, e := v.resolve(m, name)
+	// The SDK annotates 2026 results in place. Keep the cached list immutable.
+	if tools, ok := list.(*mcp.ListToolsResult); ok {
+		result := *tools
+		return &result, nil
+	}
 	if e != nil || list != nil {
 		return list, e
 	}
@@ -639,6 +659,18 @@ func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Re
 		}
 		r.mu.Unlock()
 	}()
+	// The Agent negotiates its own upstream protocol. Preserve application
+	// metadata, but do not forward downstream negotiation to a legacy server.
+	if raw := p["_meta"]; raw != nil && req.GetSession().ID() == "" {
+		var meta map[string]json.RawMessage
+		if e := json.Unmarshal(raw, &meta); e != nil {
+			return nil, e
+		}
+		delete(meta, mcp.MetaKeyProtocolVersion)
+		delete(meta, mcp.MetaKeyClientInfo)
+		delete(meta, mcp.MetaKeyClientCapabilities)
+		p["_meta"] = encode(meta)
+	}
 	p[field] = encode(t.original)
 	switch m {
 	case "tools/call":

@@ -59,7 +59,7 @@ func TestPromptCollision(t *testing.T) {
 
 func TestSubscriptionIsolation(t *testing.T) {
 	t.Run("baseline", func(t *testing.T) { testSubscriptions(t, "2025-11-25") })
-	t.Run("new-client-fallback", func(t *testing.T) { testSubscriptions(t, "2026-07-28") })
+	t.Run("subscriptions-listen", func(t *testing.T) { testSubscriptions(t, "2026-07-28") })
 }
 
 func testSubscriptions(t *testing.T, version string) {
@@ -82,18 +82,35 @@ func testSubscriptions(t *testing.T, version string) {
 			},
 			ResourceListChangedHandler: func(context.Context, *mcp.ResourceListChangedRequest) { changed <- i },
 		})
+		acks := make(chan struct{}, 2)
+		c.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+			return func(ctx context.Context, m string, q mcp.Request) (mcp.Result, error) {
+				if m == "notifications/subscriptions/acknowledged" {
+					acks <- struct{}{}
+				}
+				return next(ctx, m, q)
+			}
+		})
 		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: f.url + "/mcp/home/demo", HTTPClient: &http.Client{Transport: headers{"Authorization": "Bearer " + f.key}}}, &mcp.ClientSessionOptions{ProtocolVersion: version})
 		must(t, err)
 		defer cs.Close()
-		// Stateful Relay sessions use the 2025-11-25 handshake. A newer SDK
-		// client must fall back before we can use its subscription API.
-		if negotiated := cs.InitializeResult().ProtocolVersion; negotiated != "2025-11-25" {
-			t.Fatalf("requested %s, negotiated %s; expected 2025-11-25", version, negotiated)
+		if negotiated := cs.InitializeResult().ProtocolVersion; negotiated != version {
+			t.Fatalf("requested %s, negotiated %s", version, negotiated)
 		}
 		if i == 0 {
 			first = cs
 		}
 		must(t, cs.Subscribe(ctx, &mcp.SubscribeParams{URI: uri}))
+		if version == "2026-07-28" {
+			// Connect and Subscribe each start a background listen stream.
+			for range 2 {
+				select {
+				case <-acks:
+				case <-time.After(3 * time.Second):
+					t.Fatal("missing listen acknowledgement")
+				}
+			}
+		}
 	}
 	must(t, s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
 	got := map[int]int{}
@@ -142,6 +159,23 @@ func testSubscriptions(t *testing.T, version string) {
 			}
 		} else if len(templates) != 1 || templates[0].Name != name || templates[0].URITemplate != "gateway://home/demo/"+tmpl {
 			t.Fatalf("unexpected template list for %q: %s", name, encode(list))
+		}
+	}
+	if version == "2026-07-28" {
+		must(t, first.Unsubscribe(ctx, &mcp.UnsubscribeParams{URI: uri}))
+		waitFor(t, func() bool {
+			count := 0
+			f.r.bindings.Range(func(_, _ any) bool { count++; return true })
+			return count == 1
+		})
+		must(t, s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: "demo://news"}))
+		select {
+		case i := <-events:
+			if i != 1 {
+				t.Fatal("wrong recipient", i)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("remaining listener lost")
 		}
 	}
 }
