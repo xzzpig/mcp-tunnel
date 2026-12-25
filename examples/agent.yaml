@@ -8,5 +8,7 @@ mcpServers:
     command: ./mcp-tunnel
     args: ["demo"]
     tunnel:
+      startup: lazy
+      idleTimeout: 5m
       concurrency: 2
       timeout: 30s

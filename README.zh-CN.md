@@ -12,6 +12,8 @@
 
 完整版可运行任一角色。内网设备可使用[独立 Agent](docs/deployment.md#builds)，无需附带 Relay 和前端。Relay 支持只读文件系统，无需数据库。Agent 可以接入 stdio、Streamable HTTP 和旧版 SSE 服务。 可直接配置 `mcpServers`，也可[从现有 `.mcp.json` 选择服务](docs/configuration.zh-CN.md#agent)。
 
+stdio 默认按需启动，目录仅缓存在内存中。可为每个服务单独配置启动方式和空闲回收时间。
+
 [快速开始](docs/quickstart.zh-CN.md) · [配置中心](docs/center.zh-CN.md) · [完整配置](docs/configuration.zh-CN.md) · [部署指南](docs/deployment.md) · [Helm 安装（OCI）](docs/deployment.md#kubernetes) · [运维与 API](docs/operations.md)
 
 [Helm 参数示例](deploy/chart/values.example.yaml) · 填写 `config` 即可由 Helm 创建 Relay 配置 Secret，也可用 `existingSecret` 引用已有 Secret。

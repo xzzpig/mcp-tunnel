@@ -38,7 +38,7 @@ Start the Agent in a second terminal in the same working directory.
 ./mcp-tunnel agent -config mcp-tunnel.local/agent.json
 ```
 
-1. Open [the console](http://127.0.0.1:3000/) and enter the `admin` value from `mcp-tunnel.local/relay.json`. Check that `home/demo` is online. The console currently uses Simplified Chinese.
+1. Open [the console](http://127.0.0.1:3000/) and enter the `admin` value from `mcp-tunnel.local/relay.json`. Check that `home` is online. The default `demo` service shows **待发现** until the first list or call. Click **发现目录** to load it early. The console currently uses Simplified Chinese.
 2. Set your MCP client to Streamable HTTP, URL `http://127.0.0.1:3000/mcp/home/demo`. Send `Authorization: Bearer <key>`, replacing `<key>` with `clients.assistant.token` from the same file. Keep the admin and device keys private.
 3. Call `hello` with `{}`. Expect `Hello from the private network`. Stop each terminal with Ctrl+C. The demo records the current executable path, so update the command if you move the binary.
 

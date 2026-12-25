@@ -70,6 +70,11 @@ def test(p):
     second.get_by_label("服务名", exact=True).fill("office")
     second.get_by_label("接入方式").select_option("stdio")
     second.get_by_label("命令", exact=True).fill("example")
+    assert second.get_by_label("启动方式").input_value() == "lazy"
+    second.get_by_label("启动方式").select_option("manual")
+    second.get_by_label("空闲回收时间").fill("-1m")
+    assert not center.locator(".artifact").count()
+    second.get_by_label("空闲回收时间").fill("5m")
     second.get_by_text("添加参数").click()
     second.get_by_label("参数1").fill("hello world")
     second.get_by_text("添加环境变量").click()
@@ -91,6 +96,7 @@ def test(p):
     assert relay["admin"] == "a"*32 and agent["token"] == relay["agents"]["home"] == "b"*32
     assert relay["clients"]["assistant"]["token"] == "c"*32
     assert client == {"type": "http", "url": url + "/mcp", "headers": {"Authorization": "Bearer " + "c"*32}}
+    assert agent["mcpServers"]["office"]["tunnel"] == {"startup": "manual", "idleTimeout": "5m"}
     assert agent["mcpServers"]["demo"]["headers"] == {"X-Test": "ok"}
     assert agent["mcpServers"]["office"]["env"] == {"MODE": "local"}
     assert agent["mcpServers"]["office"]["args"] == ["hello world"]

@@ -130,6 +130,8 @@ mcpServers:
     env:
       LANG: "C.UTF-8"
     tunnel:
+      startup: lazy
+      idleTimeout: 5m
       timeout: 30s
       concurrency: 2
   desktop:
@@ -168,11 +170,13 @@ Choose exactly one of `command` and `url` per service.
 | `env` | map of strings | Extra stdio environment. Empty by default. |
 | `url` | string | Full HTTP(S) upstream endpoint. Query parameters are allowed. Redirects disabled. |
 | `headers` | map of strings | Extra HTTP/SSE request headers, empty by default. Names and expanded values must be valid HTTP headers. Use a single line or YAML `|-` to avoid a trailing newline. |
+| `tunnel.startup` | string | stdio only. Default `lazy` discovers on first authorized use. `eager` keeps discovery connected and refreshes every 45 seconds. `manual` waits for administrator activation before allowing on-demand calls. |
+| `tunnel.idleTimeout` | duration | stdio only. Reclaim idle business sessions after e.g. `5m`. Omitted or zero means `20m`. Negative values are invalid. Calls and subscriptions prevent eviction. |
 | `tunnel.timeout` | duration | Default `2m` including queue time. Use Go durations such as `500ms`, `30s` or `1m30s`. Negative values fail. |
 | `tunnel.concurrency` | integer | Default `8`, range 1–4096 per service. Use `1` for serial execution. |
 | `tunnel.callbacks` | boolean | Default `false`. Enable sampling and elicitation only for trusted services and compatible clients. |
 
-At runtime zero timeout or concurrency selects the default. Omit these fields to use defaults. The Agent passes through only nonempty `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP` and `LANG` before applying `env`. A stdio service needs one discovery process plus a process per active client session. Concurrency 1 does not limit process count.
+At runtime zero timeout or concurrency selects the default. Omit these fields to use defaults. The Agent passes through only nonempty `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `TEMP`, `TMP` and `LANG` before applying `env`. Each active client session uses a separate stdio business process. A call after eviction starts a fresh process without the old in-memory state. Concurrency 1 does not limit process count.
 
 ### Reference an existing .mcp.json
 

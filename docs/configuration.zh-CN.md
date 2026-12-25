@@ -130,6 +130,8 @@ mcpServers:
     env:
       LANG: "C.UTF-8"
     tunnel:
+      startup: lazy
+      idleTimeout: 5m
       timeout: 30s
       concurrency: 2
   desktop:
@@ -168,11 +170,13 @@ Relay 和 OIDC 地址要求 HTTPS，仅 `localhost`、`127.0.0.1` 和 `[::1]` �
 | `env` | 字符串映射 | stdio 子进程附加环境变量，默认空。 |
 | `url` | 字符串 | 上游 HTTP(S) 完整地址，允许查询参数，不跟随重定向。 |
 | `headers` | 字符串映射 | HTTP/SSE 上游附加请求头，默认空。名称和变量展开后的值须符合 HTTP 请求头格式。建议使用单行或 YAML 的 `|-` 避免末尾换行。 |
+| `tunnel.startup` | 字符串 | 仅 stdio。默认 `lazy`，首次授权访问时加载目录。`eager` 常驻发现并每 45 秒刷新。`manual` 等待管理员启动，再按需创建业务进程。 |
+| `tunnel.idleTimeout` | 时长 | 仅 stdio。业务会话空闲多久后回收，如 `5m`。默认或零值为 `20m`，不允许负值。进行中的调用和订阅不回收。 |
 | `tunnel.timeout` | 时长 | 默认 `2m`，含排队时间。使用 Go 时长格式，如 `500ms`、`30s`、`1m30s`，不允许负值。 |
 | `tunnel.concurrency` | 整数 | 每个服务默认 `8`，可设 1 至 4096。需要串行时设为 `1`。 |
 | `tunnel.callbacks` | 布尔值 | 默认 `false`，仅为可信服务和支持采样、交互询问的客户端启用。 |
 
-运行时超时时长或并发为零会使用默认值，建议直接省略。Agent 只继承非空的 `PATH`、`HOME`、`USERPROFILE`、`SystemRoot`、`TEMP`、`TMP` 和 `LANG`，再应用 `env`。stdio 服务需要一个发现进程，每个活跃客户端会话另起一个进程。并发设为 1 也不会限制进程数量。
+运行时超时时长或并发为零会使用默认值，建议直接省略。Agent 只继承非空的 `PATH`、`HOME`、`USERPROFILE`、`SystemRoot`、`TEMP`、`TMP` 和 `LANG`，再应用 `env`。每个活跃客户端会话独立使用一个 stdio 业务进程。回收后再次调用会创建新进程，原进程的内存状态会丢失。并发设为 1 也不会限制进程数量。
 
 ### 引用已有 .mcp.json
 

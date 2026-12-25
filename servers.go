@@ -21,6 +21,8 @@ type serverConfig struct {
 	Args                    []string
 	Headers, Env            map[string]string
 	Tunnel                  struct {
+		Startup     string
+		IdleTimeout time.Duration `yaml:"idleTimeout"`
 		Timeout     time.Duration
 		Concurrency int
 		Callbacks   bool
@@ -115,8 +117,8 @@ func (c *Config) addServer(name string, s serverConfig, expand func(string) stri
 	if _, ok := c.Servers[name]; ok {
 		return fmt.Errorf("duplicate service %q", name)
 	}
-	v := Service{Timeout: s.Tunnel.Timeout, Concurrency: s.Tunnel.Concurrency, Callbacks: s.Tunnel.Callbacks}
-	if v.Timeout < 0 || v.Concurrency < 0 || v.Concurrency > 4096 {
+	v := Service{Startup: s.Tunnel.Startup, IdleTimeout: s.Tunnel.IdleTimeout, Timeout: s.Tunnel.Timeout, Concurrency: s.Tunnel.Concurrency, Callbacks: s.Tunnel.Callbacks}
+	if v.IdleTimeout < 0 || v.Timeout < 0 || v.Concurrency < 0 || v.Concurrency > 4096 {
 		return fmt.Errorf("invalid tunnel limits for %s", name)
 	}
 	if v.Timeout == 0 {
@@ -134,6 +136,13 @@ func (c *Config) addServer(name string, s serverConfig, expand func(string) stri
 	}
 	switch s.Type {
 	case "stdio":
+		switch v.Startup {
+		case "":
+			v.Startup = "lazy"
+		case "lazy", "eager", "manual":
+		default:
+			return fmt.Errorf("invalid tunnel.startup for %s", name)
+		}
 		cmd := expand(s.Command)
 		if cmd == "" || s.URL != "" || s.Headers != nil {
 			return fmt.Errorf("invalid stdio service %s", name)
@@ -148,6 +157,9 @@ func (c *Config) addServer(name string, s serverConfig, expand func(string) stri
 			v.Env[k] = expand(x)
 		}
 	case "http", "sse":
+		if v.Startup != "" || v.IdleTimeout != 0 {
+			return fmt.Errorf("startup and idleTimeout require stdio for %s", name)
+		}
 		v.URL = expand(s.URL)
 		_, valid := parseHTTPAddress(v.URL)
 		if s.Command != "" || s.Args != nil || s.Cwd != "" || s.Env != nil || !valid {

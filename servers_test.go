@@ -18,9 +18,10 @@ func TestImportServers(t *testing.T) {
 	ext := filepath.Join(dir, ".mcp.json")
 	write := func(name, s string) { t.Helper(); must(t, os.WriteFile(name, []byte(s), 0600)) }
 	base := "name: home\nrelay: https://example.org\ntoken: " + secret() + "\n"
-	source := `{"mcpServers":{"some_tool":{"command":"tool","args":["${ARG}"],"cwd":"work","env":{"X":"${ARG}"},"tunnel":{"concurrency":1,"timeout":"30s","callbacks":true}},"private":{"type":"unsupported","extra":true},"web":{"type":"sse","url":"http://localhost/sse","headers":{"X":"${ARG}"}}}}`
+	source := `{"mcpServers":{"some_tool":{"command":"tool","args":["${ARG}"],"cwd":"work","env":{"X":"${ARG}"},"tunnel":{"concurrency":1,"timeout":"30s","startup":"manual","idleTimeout":"5m","callbacks":true}},"private":{"type":"unsupported","extra":true},"web":{"type":"sse","url":"http://localhost/sse","headers":{"X":"${ARG}"}}}}`
 	write(ext, source)
 	write(path, base+`mcpServers:
+  local: {command: demo}
   inline: {url: "https://example.org/mcp"}
 include:
   - path: .mcp.json
@@ -33,7 +34,7 @@ include:
 	c, err := load(path, "agent")
 	must(t, err)
 	a := c.Servers["work-some_tool"]
-	if len(c.Servers) != 3 || !reflect.DeepEqual(a.Command, []string{"tool", "hello world"}) || a.Dir != "work" || a.Env["X"] != "hello world" || a.Timeout != 30*time.Second || a.Concurrency != 1 || !a.Callbacks {
+	if c.Servers["local"].Startup != "lazy" || len(c.Servers) != 4 || !reflect.DeepEqual(a.Command, []string{"tool", "hello world"}) || a.Dir != "work" || a.Env["X"] != "hello world" || a.Timeout != 30*time.Second || a.Concurrency != 1 || !a.Callbacks || a.Startup != "manual" || a.IdleTimeout != 5*time.Minute {
 		t.Fatal("stdio settings")
 	}
 	if !c.Servers["web"].SSE || c.Servers["web"].Headers["X"] != "hello world" || c.Servers["inline"].Concurrency != 8 || c.Servers["inline"].Timeout != 2*time.Minute {
@@ -45,6 +46,10 @@ include:
 	}
 	write(ext, source)
 	for _, bad := range []string{
+		"mcpServers: {s: {command: tool, tunnel: {startup: unknown}}}",
+		"mcpServers: {s: {command: tool, tunnel: {idleTimeout: -2s}}}",
+		"mcpServers: {s: {url: https://example.org, tunnel: {startup: lazy}}}",
+		"mcpServers: {s: {url: https://example.org, tunnel: {idleTimeout: 3m}}}",
 		"servers: {}", "mcpServers: {s: {command: [tool]}}", "mcpServers: {s: {command: tool, timeout: 3s}}",
 		"mcpServers: {s: {type: stdio, url: https://example.org}}", "mcpServers: {s: {type: http, command: tool}}",
 		"mcpServers: {s: {url: https://example.org, sse: true}}", "mcpServers: {s: {command: tool, dir: /}}",

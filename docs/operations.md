@@ -34,7 +34,7 @@ Use a Bearer admin key except for the probes. The dashboard omits credentials.
 | GET | /api/agents, /api/agents/{id}, /api/servers, /api/tools | Devices, health and original tool definitions |
 | GET | /api/clients, /api/users, /api/groups, /api/aliases, /api/logs | Policies, names and last 200 calls |
 | POST | /api/agents/{id}/restart | Restart all services on a device |
-| POST | /api/agents/{id}/servers/{service}/{op} | Request start, stop or restart, then check status |
+| POST | /api/agents/{id}/servers/{service}/{op} | Request start, stop, restart or refresh (cached catalog only), then check status |
 | POST | /api/config/reload | Read and validate the Relay configuration |
 
 Control requests return success once the Agent accepts the command into its queue. Check the service catalog for completion. Repeating `start` while connecting or online leaves existing calls and sessions intact. Use `restart` to force a new connection. A full queue or missing acknowledgement returns HTTP 502. A timeout can leave the outcome unknown. Check service state before retrying.
@@ -70,13 +70,36 @@ Relay uses the same protocol handling for static Bearer, OIDC and opt-in path au
 
 ## Sessions and recovery · 会话与恢复
 
-An Agent maintains a discovery connection for each service. Calls use a separate upstream session per downstream MCP session and service. For stdio, this means one discovery process plus a process per active client session. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay checks every 30 seconds for sessions idle for 15 minutes. A subscribed session with a connected SSE stream stays active without POST keepalives. Losing the last stream starts a fresh idle window. Unsubscribe or close the session to release subscriptions. Workers check every 45 seconds for sessions idle for over 20 minutes, even when discovery is failing. Sessions with active calls or subscriptions are exempt. On reconnect, the Agent checks all session bindings with the Relay and releases orphaned sessions. Periodic checks only cover subscribed sessions. If a template query times out during an online refresh, the Agent keeps the previous templates and publishes other catalog changes. A failed discovery refresh blocks new work and cancels queued calls, while admitted calls keep their own deadlines. Explicit stops and restarts cancel blocked discovery and running calls independently. Remote cancellation is best effort. Stateless clients cannot expect persistent state across requests.
+**stdio discovery.** A `lazy` service starts as `pending`. An authorized list or direct request triggers discovery within its endpoint and policy scope. A gateway-wide list can start all matching services. Use a service URL to narrow the scope. Concurrent waiters share the scan. Each Agent limits initial stdio discovery to two at a time. The first request may take longer. The Agent caches tools, prompts, resources and templates in memory and closes the discovery process. Catalogs survive tunnel reconnects but are rebuilt after an Agent restart or effective configuration change. An older Relay without the discovery handshake triggers an initial scan on connection.
 
-Agent 的发现连接独立于业务会话。发现异常会拒绝新请求并取消排队，不中断已执行的调用。主动停止或重启时会分别取消阻塞的发现请求和已执行的调用。Relay 每 30 秒检查一次空闲超过 15 分钟的会话。有订阅且 SSE 连接正常时无需额外 POST 保活，最后一条 SSE 连接断开后重新计时。即使服务发现持续失败，Agent 也会每 45 秒检查并回收空闲超过 20 分钟的业务会话，保留有进行中调用或订阅的会话。隧道重连时，Agent 向 Relay 核对全部业务会话的绑定，释放失效会话。定期核对仅覆盖有订阅的会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。目录通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。在线刷新时若资源模板查询超时，Agent 会保留旧模板并发布其他目录变更。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
+**stdio 发现。** 默认 `lazy` 模式下，管理台显示「待发现」，查看管理台不会启动服务。首次授权列举或直接请求触发发现。聚合目录可能涉及全部匹配服务，可用服务级地址缩小范围。相同服务的并发请求共享一次发现。每个 Agent 最多同时初始化两个 stdio 发现进程，首次请求可能较慢。工具、提示词、资源和模板仅在内存缓存，发现完成即关闭发现进程。重连会重放目录，重启 Agent 或有效配置变化后重新建立缓存。旧 Relay 或代理未返回发现协商头时，Agent 会在连接后主动发现一次。
+
+**Refresh.** Use **发现目录** to warm the cache or **刷新目录** to rescan without restarting business sessions. A business session's list-change notification also requests a scan. For continuously changing catalogs, use `eager` to retain the original persistent discovery behavior. HTTP and SSE keep persistent discovery. A stopped service stays stopped until started or restarted. A `manual` service starts stopped on each Agent launch.
+
+**更新目录。** 可用「发现目录」预热，用「刷新目录」重新扫描并保留业务会话。业务进程发出的目录变更通知也会触发刷新。需要持续感知变化时设 `eager` 保留原有常驻发现行为。HTTP 和 SSE 继续常驻发现。主动停止后需显式启动或重启。`manual` 在每次 Agent 启动时均为已停止。
+
+ Calls use a separate upstream session per downstream MCP session and service. A server must allow multiple instances. Active upstream sessions have a limit of 64 per service. The Relay checks every 30 seconds for sessions idle for 15 minutes. A subscribed session with a connected SSE stream stays active without POST keepalives. Losing the last stream starts a fresh idle window. Unsubscribe or close the session to release subscriptions. Workers check at most 45 seconds apart for idle sessions (default timeout 20 minutes), even when discovery is failing. Sessions with active calls or subscriptions are exempt. On reconnect, the Agent checks all session bindings with the Relay and releases orphaned sessions. Periodic checks only cover subscribed sessions. If a template query times out during an online refresh, the Agent keeps the previous templates and publishes other catalog changes. A failed discovery refresh blocks new work and cancels queued calls, while admitted calls keep their own deadlines. Explicit stops and restarts cancel blocked discovery and running calls independently. Remote cancellation is best effort. Stateless clients cannot expect persistent state across requests.
+
+Agent 的发现连接独立于业务会话。发现异常会拒绝新请求并取消排队，不中断已执行的调用。主动停止或重启时会分别取消阻塞的发现请求和已执行的调用。Relay 每 30 秒检查一次空闲超过 15 分钟的会话。有订阅且 SSE 连接正常时无需额外 POST 保活，最后一条 SSE 连接断开后重新计时。即使服务发现持续失败，Agent 也会定期检查并回收空闲业务会话（默认 20 分钟，检查间隔最长 45 秒），保留有进行中调用或订阅的会话。隧道重连时，Agent 向 Relay 核对全部业务会话的绑定，释放失效会话。定期核对仅覆盖有订阅的会话。stdio 服务需允许多实例，单实例桌面应用建议通过本地 HTTP MCP 接入并将并发设为 1。隧道掉线后按 1 至 30 秒退避重连，上游进程继续运行。断线中的调用可能已经执行，网关不自动重放。上游进程崩溃后原有内存状态不可恢复。常驻发现通过变更通知及 45 秒定期刷新更新，单一类型上限为每服务 10,000 条。在线刷新时若资源模板查询超时，Agent 会保留旧模板并发布其他目录变更。工具名最长 128 个 ASCII 字母、数字、下划线、点或短横线，超长可用别名或服务级路径。授权 @resources 将开放该服务的全部资源 URI，包括模板。
 
 When an upstream session with active subscriptions ends unexpectedly or an administrator stops or restarts its service, the Agent notifies the Relay to close the affected downstream MCP session. Clients without subscriptions to that service keep their downstream sessions. The client must reconnect and resubscribe, including to other resources on that session. The Agent keeps the notification in memory until the Relay acknowledges it or confirms that the binding is gone. It resends unconfirmed notifications on tunnel reconnect. Pending notifications do not survive Agent restarts. Upgrade both components for explicit acknowledgements.
 
 当有订阅的上游会话意外结束，或管理员停止、重启该服务时，Agent 会通知 Relay 关闭对应的下游 MCP 会话。未订阅该服务资源或已全部退订的客户端保留下游会话。客户端需重新连接并恢复该会话的全部订阅，包括同一会话中其他服务的订阅。Agent 会在内存中保留通知，直到 Relay 确认已处理或绑定已释放。隧道重连时会补发未确认的通知，Agent 重启后不保留这些记录。显式回执需同时更新 Agent 和 Relay。
+
+## stdio memory sample · 内存实测
+
+Linux amd64, ten services running the same `4b9fa0c` demo binary. Each value is the median of five samples from `/proc/<pid>/smaps_rollup`, summed over the Agent and its children, excluding the Relay. RSS counts shared pages multiple times. PSS apportions them. Actual savings depend on the upstream servers.
+
+在 Linux amd64 上用相同配置挂载 10 个旧版 demo 服务。下表只统计 Agent 和它启动的子进程，不含 Relay。每个阶段取 5 次采样的中位数。RSS 会重复计算共享页，PSS 按比例分摊。实际节省量取决于上游服务。
+
+| Stage · 阶段 | Child processes · 子进程 | RSS (MiB) | PSS (MiB) |
+|---|---:|---:|---:|
+| `4b9fa0c` startup · 启动后 | 10 | 134.04 | 39.96 |
+| `lazy` startup · 启动后 | 0 | 12.71 | 7.70 |
+| `4b9fa0c` after first list · 首次列举后 | 10 | 134.04 | 39.91 |
+| `lazy` after first list · 首次列举后 | 0 | 14.21 | 8.84 |
+
+In this loopback run the first aggregate `tools/list` took 24 ms before and 134 ms after the change. The cached request took 3 ms. 这次回环实测中，首次聚合列举从 24 毫秒增加到 134 毫秒，缓存命中后为 3 毫秒。这里只展示单次请求耗时。
 
 ## Troubleshooting · 排查问题
 

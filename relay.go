@@ -94,6 +94,7 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 	r.connecting[name] = true
 	r.mu.Unlock()
 
+	w.Header().Set("Mcp-Tunnel-Discovery", "1")
 	ws, e := websocket.Accept(w, q, nil)
 	r.mu.Lock()
 	delete(r.connecting, name)
@@ -136,9 +137,14 @@ func (r *Relay) socket(w http.ResponseWriter, q *http.Request) {
 				return nil, nil
 			}
 			r.mu.Lock()
+			// A client may already have listed an empty catalog before this
+			// Agent joined. Complete that demand so watch can emit list_changed.
+			if c.Status == "pending" && d.catalogs[f.Service] == nil && r.awaitingCatalog(name, f.Service) {
+				go p.request(p.ctx, Frame{Kind: "discover", Service: f.Service}, nil)
+			}
 			d.catalogs[f.Service] = &c
+			r.notifyLocked()
 			r.mu.Unlock()
-			r.notify()
 			return nil, nil
 		}
 		return r.callback(ctx, name, p, f)
@@ -188,8 +194,9 @@ type view struct {
 	active   int
 	last     time.Time
 	// The relay mutex guards the index. Invalidate it on each catalog change.
-	index  map[string]target
-	listed *mcp.ListToolsResult
+	requested map[string]bool
+	index     map[string]target
+	listed    *mcp.ListToolsResult
 
 	r                                 *Relay
 	principal, device, service, group string
@@ -613,6 +620,104 @@ func (v *view) bind(s *mcp.ServerSession, t target) string {
 	return id
 }
 
+// Called under r.mu on first registration only, never on failed-scan retries.
+func (r *Relay) awaitingCatalog(d, s string) bool {
+	for _, v := range r.views {
+		for method := range v.requested {
+			if v.needsCatalog(d, s, method, "") {
+				for range v.server.Sessions() {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+// Before discovery only the service and the caller's grants are known.
+// Intersect exact tool names with both policies, including wildcard rules.
+func (v *view) needsCatalog(d, s, method, name string) bool {
+	if strings.HasPrefix(method, "resources/") {
+		return v.permit(d, s, "@resources") && (strings.HasSuffix(method, "/list") || strings.HasPrefix(name, "gateway://"+d+"/"+s+"/"))
+	}
+	if !strings.HasSuffix(method, "/list") && !strings.HasPrefix(name, v.name(d, s, "")) {
+		return false
+	}
+	if strings.HasPrefix(method, "prompts/") {
+		return v.permit(d, s, "@prompts")
+	}
+	if method == "tools/call" {
+		tool := strings.TrimPrefix(name, v.name(d, s, ""))
+		prefix := d + "/" + s + "/"
+		if nameRE.MatchString(tool) && v.r.cfg.Aliases[prefix+tool] == "" && v.permit(d, s, tool) {
+			return true
+		}
+		for path, alias := range v.r.cfg.Aliases {
+			if alias == tool && strings.HasPrefix(path, prefix) && v.permit(d, s, strings.TrimPrefix(path, prefix)) {
+				return true
+			}
+		}
+		return false
+	}
+	if v.device != "" && v.device != d || v.service != "" && v.service != s {
+		return false
+	}
+	for _, rule := range v.grants {
+		tool, ok := matchService(rule, d, s)
+		if !ok || strings.HasPrefix(tool, "@") {
+			continue
+		}
+		if v.group == "" || allowed(v.filter, d, s, tool) {
+			return true
+		}
+		if tool == "*" {
+			return slices.ContainsFunc(v.filter, func(rule string) bool {
+				n, ok := matchService(rule, d, s)
+				return ok && !strings.HasPrefix(n, "@")
+			})
+		}
+	}
+	return false
+}
+
+// Only downstream requests may wake a service. Dashboard reads and SDK
+// list-change bookkeeping use resolve directly and never start processes.
+func (v *view) discover(ctx context.Context, method, name string) error {
+	r := v.r
+	r.mu.Lock()
+	select {
+	case <-v.done:
+		r.mu.Unlock()
+		return denied
+	default:
+	}
+	if strings.HasSuffix(method, "/list") {
+		if v.requested == nil {
+			v.requested = map[string]bool{}
+		}
+		v.requested[method] = true
+	}
+	var cold []target
+	for d, dev := range r.devices {
+		for s, c := range dev.catalogs {
+			if (c.Status == "pending" || c.Status == "discovering") && v.needsCatalog(d, s, method, name) {
+				cold = append(cold, target{device: d, service: s, link: dev.link})
+			}
+		}
+	}
+	r.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, t := range cold {
+		wg.Go(func() {
+			// Like eager discovery, a failed service does not hide healthy peers.
+			_ = t.link.request(ctx, Frame{Kind: "discover", Service: t.service}, nil)
+		})
+	}
+	wg.Wait()
+	return ctx.Err()
+}
+
 func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Result, err error) {
 	var p map[string]json.RawMessage
 	if e := json.Unmarshal(encode(req.GetParams()), &p); e != nil {
@@ -624,6 +729,9 @@ func (v *view) route(ctx context.Context, m string, req mcp.Request) (out mcp.Re
 	}
 	var name string
 	json.Unmarshal(p[field], &name)
+	if err := v.discover(ctx, m, name); err != nil {
+		return nil, err
+	}
 	list, t, e := v.resolve(m, name)
 	// The SDK annotates 2026 results in place. Keep the cached list immutable.
 	if tools, ok := list.(*mcp.ListToolsResult); ok {

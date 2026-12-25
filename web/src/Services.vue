@@ -71,6 +71,8 @@ const blank = () => ({
   env: [] as string[][],
   headers: [] as string[][],
   timeout: '',
+  startup: 'lazy',
+  idleTimeout: '',
   concurrency: 8,
   callbacks: false,
 })
@@ -99,6 +101,15 @@ function validateServer(def: Config) {
     '复制的服务含不支持的字段，请按 Agent 配置格式调整',
   )
   const type = def.type || (def.command ? 'stdio' : 'http')
+  const { startup, idleTimeout } = def.tunnel || {}
+  if (startup !== undefined || idleTimeout !== undefined) {
+    check(type === 'stdio', '启动方式和空闲回收仅适用于 stdio')
+    check(startup === undefined || ['lazy', 'manual', 'eager'].includes(startup), '不支持的启动方式')
+    check(
+      idleTimeout === undefined || (typeof idleTimeout === 'string' && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(idleTimeout)),
+      '空闲回收时间示例为 5m 或 1h30m',
+    )
+  }
   if (type === 'stdio') {
     check(
       typeof def.command === 'string' && def.command.trim() && !def.url && !def.headers,
@@ -187,6 +198,10 @@ const result = computed(() => {
       if (s.timeout) check(/^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.timeout), '超时示例为 30s 或 1m30s')
       if (s.timeout || s.concurrency !== 8 || s.callbacks)
         def.tunnel = { timeout: s.timeout || '2m', concurrency: s.concurrency, callbacks: s.callbacks }
+      if (s.type === 'stdio' && (s.startup !== 'lazy' || s.idleTimeout)) {
+        def.tunnel = { ...def.tunnel, startup: s.startup }
+        if (s.idleTimeout) def.tunnel.idleTimeout = s.idleTimeout
+      }
       validateServer(def)
       inline[s.name] = def
     }
@@ -327,6 +342,15 @@ const result = computed(() => {
           <Pairs v-model="s.args" title="参数" single />
           <label>工作目录<input v-model="s.cwd" placeholder="可选" /></label>
           <Pairs v-model="s.env" title="环境变量" />
+          <div class="fields">
+            <label>启动方式<select v-model="s.startup">
+              <option value="lazy">按需启动（默认）</option>
+              <option value="eager">常驻发现</option>
+              <option value="manual">手动启动</option>
+            </select></label>
+            <label>空闲回收时间<input v-model.trim="s.idleTimeout" placeholder="20m" /></label>
+          </div>
+          <small>{{ s.startup === 'lazy' ? '首次列举或调用时发现并缓存目录。' : s.startup === 'manual' ? '需在设备列表中启动后才能使用。' : '保留发现进程，每 45 秒刷新目录。' }}空闲回收会清除进程内状态，进行中的调用和订阅除外。</small>
         </template>
         <template v-else>
           <label>服务地址<input v-model.trim="s.url" placeholder="http://127.0.0.1:8000/mcp" /></label>

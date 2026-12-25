@@ -123,12 +123,18 @@ func TestBuildModes(t *testing.T) {
 					}
 				}
 				launch("agent", agent, relay != "")
-				waitFor(t, func() bool { return strings.Contains(get("/metrics"), "tunnel_tools 1\n") })
+				waitFor(t, func() bool { return strings.Contains(get("/api/servers"), `"pending"`) })
+				if !strings.Contains(get("/metrics"), "tunnel_tools 0\n") {
+					t.Fatal("discovery ran before first list")
+				}
 				cs := fixture{url: url, key: cfg.Clients["assistant"].Token}.client(t, "/home/demo")
 				tools, err := cs.ListTools(t.Context(), nil)
 				must(t, err)
 				if len(tools.Tools) != 1 || tools.Tools[0].Name != "hello" {
 					t.Fatal(tools)
+				}
+				if !strings.Contains(get("/metrics"), "tunnel_tools 1\n") {
+					t.Fatal("missing cached tool")
 				}
 				result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "hello"})
 				must(t, err)

@@ -38,7 +38,7 @@ go build -o mcp-tunnel .
 ./mcp-tunnel agent -config mcp-tunnel.local/agent.json
 ```
 
-1. 打开[管理台](http://127.0.0.1:3000/)，输入 `mcp-tunnel.local/relay.json` 中的 `admin` 值。确认设备与服务页中的 `home/demo` 已上线。
+1. 打开[管理台](http://127.0.0.1:3000/)，输入 `mcp-tunnel.local/relay.json` 中的 `admin` 值。确认设备 `home` 在线。`demo` 默认显示「待发现」。首次列举或调用会自动发现目录，也可点「发现目录」提前加载。
 2. 在 MCP 客户端选择 Streamable HTTP，地址填 `http://127.0.0.1:3000/mcp/home/demo`。请求头为 `Authorization: Bearer <key>`，将 `<key>` 换成同一文件中的 `clients.assistant.token`。不要给客户端分发管理密钥或设备密钥。
 3. 用空参数 `{}` 调用 `hello`，应收到 `Hello from the private network`。在两个终端分别按 Ctrl+C 即可停止。演示配置记录了可执行文件的绝对路径，移动文件后需同步更新。
 

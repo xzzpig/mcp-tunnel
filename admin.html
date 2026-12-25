@@ -302,7 +302,7 @@ function commandRow(name,service,action,status){
  row.dataset.agent=name
  row.dataset.service=service
  el(row,'code',name+'/'+(service||'*'))
- el(row,'small',({start:'启动',stop:'停止',restart:'重启'})[action])
+ el(row,'small',({start:'启动',stop:'停止',restart:'重启',refresh:'刷新目录'})[action])
  el(row,'span',status)
  return row
 }
@@ -331,7 +331,7 @@ function control(parent,label,action,name,service=''){
  for(const [id,item] of Object.entries(result.results)){
  const row=commandRow(name,id,action,labels[item.status])
  if(item.error)el(row,'small',item.error)
- if(['rejected','not_sent'].includes(item.status))control(row,'重试'+({start:'启动',stop:'停止',restart:'重启'})[action],action,name,id)
+ if(['rejected','not_sent'].includes(item.status))control(row,'重试'+({start:'启动',stop:'停止',restart:'重启',refresh:'刷新目录'})[action],action,name,id)
  }
  setTimeout(refresh,500)
  }catch(e){
@@ -471,10 +471,12 @@ function render(){
  for(const [s,c] of Object.entries(a.services||{})){
  const row=el(body,'div','','item row service')
  el(row,'code','/mcp/'+name+'/'+s)
- el(row,'span',({online:'在线',stopped:'已停止',offline:'离线',starting:'启动中',error:'异常'})[c.Status]||c.Status,c.Status==='online'?'pill':'pill off')
+ el(row,'span',(c.Cached?'目录已缓存':({online:'在线',pending:'待发现',discovering:'发现中',connecting:'连接中',stopped:'已停止',offline:'离线',starting:'启动中',error:'异常'})[c.Status]||c.Status),c.Status==='online'?'pill':'pill off')
  el(row,'small',(c.Tools||[]).length+' 个工具')
  el(row,'span','','push')
- if(c.Status==='stopped')control(row,'启动','start',name,s)
+ if(c.Cached)control(row,'刷新目录','refresh',name,s)
+ if(c.Status==='pending') {control(row,'发现目录','start',name,s);control(row,'停止','stop',name,s)}
+ else if(c.Status==='stopped')control(row,'启动','start',name,s)
  else{control(row,'重启','restart',name,s);control(row,'停止','stop',name,s)}
  }}
  if(tab===2||tab===3)for(const [n,c] of Object.entries((tab===2?data.clients:data.groups)||{})){

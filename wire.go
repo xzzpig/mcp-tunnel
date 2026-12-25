@@ -21,6 +21,7 @@ type Catalog struct {
 	Resources []*mcp.Resource
 	Templates []*mcp.ResourceTemplate
 	Status    string
+	Cached    bool `json:",omitempty"`
 }
 type Frame struct {
 	ID, Kind, Method, Service, Session, Error string
@@ -30,6 +31,7 @@ type Frame struct {
 func encode(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 
 type Peer struct {
+	legacyRelay      bool // Older Relays cannot request a cold catalog.
 	ws               *websocket.Conn
 	ctx              context.Context
 	stop             context.CancelFunc
@@ -145,7 +147,7 @@ func (p *Peer) run(handle func(context.Context, Frame) (any, error)) {
 				}
 				p.send(reply)
 			}
-		case "call", "subscription-lost":
+		case "call", "subscription-lost", "discover":
 			// Older Agents sent one-way loss notifications. Closing a session
 			// can wait on in-flight replies, so keep the read loop free.
 			if f.Kind == "subscription-lost" && f.ID == "" {

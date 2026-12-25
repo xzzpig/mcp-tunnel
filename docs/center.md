@@ -31,9 +31,9 @@ For clients that accept a URL only, select **启用路径认证**. When creating
 ## Devices and services
 
 1. **接入新设备** creates a device key and Agent file. Enter a unique device name and an HTTPS address reachable from that device. Replace a forwarded loopback URL. Add services now or later.
-2. **添加服务** targets an existing device. Configure HTTP or SSE headers, stdio commands, arguments, environment and working directory. Tune timeouts, concurrency and callbacks. Enable callbacks only for trusted services.
+2. **添加服务** targets an existing device. Configure HTTP or SSE headers, stdio commands, arguments, environment and working directory. Tune timeouts, concurrency and callbacks. Enable callbacks only for trusted services. For stdio, choose lazy, eager or manual startup. Enter `5m` for a shorter idle timeout than the default `20m`.
 3. Import or paste a trusted `.mcp.json`. Select services to reference via `include.only` using the path on the Agent host, or copy definitions into `mcpServers`.
-4. Deploy the Relay changes, validate and start the Agent. Optional connection checks run every five seconds until you leave the task. Grant access after registration.
+4. Deploy the Relay changes, validate and start the Agent. Optional connection checks run every five seconds until you leave the task. To grant individual tools before first use, click **发现目录** in **设备与服务** (**启动** for manual services), then open client configuration.
 
 ![Device setup](images/devices.png)
 

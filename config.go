@@ -46,6 +46,8 @@ type Client struct {
 	Allow    []string
 }
 type Service struct {
+	Startup      string
+	IdleTimeout  time.Duration
 	Command      []string
 	URL, Dir     string
 	SSE          bool
@@ -137,13 +139,21 @@ func rules(rs []string) error {
 	return nil
 }
 
+func matchService(rule, d, s string) (string, bool) {
+	p := strings.Split(rule, "/")
+	if len(p) != 3 || p[0] != "*" && p[0] != d || p[1] != "*" && p[1] != s {
+		return "", false
+	}
+	return p[2], true
+}
+
 func allowed(rs []string, d, s, t string) bool {
 	for _, rule := range rs {
-		p := strings.Split(rule, "/")
-		if len(p) != 3 || p[0] != "*" && p[0] != d || p[1] != "*" && p[1] != s {
+		tool, ok := matchService(rule, d, s)
+		if !ok {
 			continue
 		}
-		if p[2] == t || p[2] == "*" && !strings.HasPrefix(t, "@") {
+		if tool == t || tool == "*" && !strings.HasPrefix(t, "@") {
 			return true
 		}
 	}

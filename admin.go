@@ -242,7 +242,7 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	agent, service, op := q.PathValue("agent"), q.PathValue("service"), q.PathValue("op")
-	if agent == "" || (op != "start" && op != "restart" && op != "stop") {
+	if agent == "" || (op != "start" && op != "restart" && op != "stop" && op != "refresh") {
 		w.WriteHeader(404)
 		return
 	}
@@ -267,6 +267,11 @@ func (r *Relay) api(w http.ResponseWriter, q *http.Request) {
 	if service != "" && d.catalogs[service] == nil {
 		r.mu.Unlock()
 		http.Error(w, "unknown service", 400)
+		return
+	}
+	if op == "refresh" && (service == "" || !d.catalogs[service].Cached) {
+		r.mu.Unlock()
+		http.Error(w, "refresh requires a cached catalog", 400)
 		return
 	}
 	var names []string
